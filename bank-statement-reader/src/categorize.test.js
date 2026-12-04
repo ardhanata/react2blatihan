@@ -115,6 +115,23 @@ describe('categorize', () => {
     ]);
   });
 
+  it('gives a travel payer’s unexplained payments the travel type', () => {
+    const out = run([
+      tx('Transfer dari BANK MANDIRI BENDAHARA SATKER 1234567890 Perjadin Rapat Koordinasi', 1500000),
+      tx('Transfer dari BANK MANDIRI BENDAHARA SATKER 1234567890 Migrasi Database', 1900000),
+      tx('Transfer dari BANK MANDIRI RKK KANTOR CONTOH 1234567890', 900000),
+      tx('Transfer dari BANK MANDIRI BPP 001 CONTOH 1234567890 Honorarium narasumber', 750000),
+      tx('Transfer dari BANK BNI SITI AMINAH 1234567890', 300000),
+    ]);
+    expect(out.map((t) => t.category)).toEqual([
+      'Business travel reimbursement',
+      'Business travel reimbursement',
+      'Business travel reimbursement',
+      'Salary & work income',
+      'Other income',
+    ]);
+  });
+
   it('spots refunds that match an earlier payment', () => {
     const out = run([
       { ...tx('Pembayaran GAPURA 8757000000000000', -1392795), date: new Date(2026, 8, 1) },

@@ -308,7 +308,26 @@ export const merchantKey = (merchant) => merchant.toUpperCase().replace(/\s+/g, 
  * Adds channel, merchant and category to each transaction.
  * overrides: { [merchantKey]: category } chosen by the user.
  */
+// Office treasurer accounts (Bendahara Pengeluaran Pembantu, office cash accounts) mostly pay
+// business travel claims; a salary or honorarium note still wins.
+const TREASURER = /\b(BPP|bendahara|bend\.? pengeluaran|RKK)\b/i;
+
 export function categorize(transactions, { ownerName = '', overrides = {} } = {}) {
+  const result = categorizeEach(transactions, { ownerName, overrides });
+  // A payer who sends travel claims sends them without a note too: give their unexplained
+  // payments the same type.
+  const travelPayers = new Set(
+    result.filter((t) => t.amount > 0 && t.guessed === 'Business travel reimbursement').map((t) => t.merchantKey),
+  );
+  return result.map((t) => {
+    if (t.amount <= 0 || t.guessed !== 'Other income') return t;
+    if (!travelPayers.has(t.merchantKey) && !TREASURER.test(t.merchant)) return t;
+    const guessed = 'Business travel reimbursement';
+    return { ...t, guessed, category: overrides[`in:${t.merchantKey}`] || guessed };
+  });
+}
+
+function categorizeEach(transactions, { ownerName, overrides }) {
   const parsedAll = transactions.map((t) => parseDescription(t.description, t.lines));
   const myPhone = detectOwnPhone(parsedAll);
   return transactions.map((t, i) => {
