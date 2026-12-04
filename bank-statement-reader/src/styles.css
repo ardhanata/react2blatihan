@@ -92,6 +92,16 @@ footer { text-align: center; color: var(--muted); font-size: 0.85rem; padding: 1
 .drop-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
 
 .error { color: var(--out); text-align: center; }
+.error.left { text-align: left; margin: 8px 0 0; }
+button:disabled { opacity: 0.55; cursor: default; }
+
+.unlock { max-width: 460px; width: 100%; margin: 6vh auto 0; padding: 24px; }
+.unlock h2 { font-size: 1.2rem; margin-bottom: 6px; }
+.unlock p.muted { margin: 0 0 18px; }
+.unlock label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 4px; }
+.pw-row { display: flex; gap: 8px; }
+.pw-row input { flex: 1; min-width: 0; }
+.unlock-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
 .empty { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; }
 
 .panel {

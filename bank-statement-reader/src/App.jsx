@@ -9,6 +9,7 @@ import {
   summarize,
   toCsv,
 } from './parser.js';
+import { DEFAULT_PASSWORD, WrongPasswordError, decryptOoxml, detectEncryption } from './decrypt.js';
 
 const moneyFmt = new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const dateFmt = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
@@ -28,6 +29,8 @@ export default function App() {
   const [rows, setRows] = useState([]);
   const [settings, setSettings] = useState(null);
   const [error, setError] = useState('');
+  const [locked, setLocked] = useState(null); // { file, bytes } waiting for a password
+  const [busy, setBusy] = useState(false);
 
   function loadSheet(wb, name) {
     const r = sheetToRows(wb.Sheets[name]);
@@ -36,25 +39,63 @@ export default function App() {
     setSettings({ ...autoDetect(r), fallbackYear: new Date().getFullYear() });
   }
 
+  function showWorkbook(wb, name) {
+    // Prefer the first sheet that actually has data.
+    const sheet = wb.SheetNames.find((n) => sheetToRows(wb.Sheets[n]).length > 1) || wb.SheetNames[0];
+    setWorkbook(wb);
+    setFileName(name);
+    setLocked(null);
+    loadSheet(wb, sheet);
+  }
+
   async function openFile(file) {
     setError('');
+    setLocked(null);
     try {
-      const wb = readWorkbook(await file.arrayBuffer());
-      // Prefer the first sheet that actually has data.
-      const name = wb.SheetNames.find((n) => sheetToRows(wb.Sheets[n]).length > 1) || wb.SheetNames[0];
-      setWorkbook(wb);
-      setFileName(file.name);
-      loadSheet(wb, name);
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const encryption = detectEncryption(bytes);
+      if (encryption === 'legacy') {
+        setError(
+          `"${file.name}" is a password-protected Excel 97–2003 (.xls) file, which this app can't decrypt. ` +
+            'Open it in Excel, then save it as .xlsx (with or without a password) and try again.',
+        );
+        return;
+      }
+      if (encryption === 'ooxml') {
+        // Some files are encrypted with Excel's built-in default password and open without asking.
+        try {
+          showWorkbook(readWorkbook(await decryptOoxml(bytes, DEFAULT_PASSWORD)), file.name);
+        } catch (e) {
+          if (!(e instanceof WrongPasswordError)) throw e;
+          setLocked({ file, bytes });
+        }
+        return;
+      }
+      showWorkbook(readWorkbook(bytes), file.name);
     } catch (e) {
       console.error(e);
       setError(`Could not read "${file.name}". Is it an Excel (.xlsx, .xls) or CSV file?`);
     }
   }
 
-  async function openSample() {
-    const res = await fetch('./sample-statement.xlsx');
-    const blob = await res.blob();
-    openFile(new File([blob], 'sample-statement.xlsx'));
+  async function unlock(password) {
+    setBusy(true);
+    try {
+      const plain = await decryptOoxml(locked.bytes, password);
+      showWorkbook(readWorkbook(plain), locked.file.name);
+      return null;
+    } catch (e) {
+      if (e instanceof WrongPasswordError) return 'Wrong password. Passwords are case-sensitive.';
+      console.error(e);
+      return `Could not decrypt "${locked.file.name}": ${e.message}`;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function openSample(name) {
+    const res = await fetch(`./${name}`);
+    openFile(new File([await res.blob()], name));
   }
 
   function reset() {
@@ -62,6 +103,7 @@ export default function App() {
     setRows([]);
     setSettings(null);
     setFileName('');
+    setLocked(null);
   }
 
   const transactions = useMemo(
@@ -82,7 +124,14 @@ export default function App() {
       </header>
 
       <main>
-        {!workbook ? (
+        {locked ? (
+          <PasswordPrompt
+            fileName={locked.file.name}
+            busy={busy}
+            onSubmit={unlock}
+            onCancel={() => setLocked(null)}
+          />
+        ) : !workbook ? (
           <>
             <FileDrop onFile={openFile} onSample={openSample} />
             {error && <p className="error" role="alert">{error}</p>}
@@ -132,10 +181,17 @@ function FileDrop({ onFile, onSample }) {
       }}
     >
       <h2>Open a bank statement</h2>
-      <p>Drop an Excel or CSV export from your bank here (.xlsx, .xls or .csv).</p>
+      <p>
+        Drop an Excel or CSV export from your bank here (.xlsx, .xls or .csv).
+        <br />
+        Password-protected .xlsx files are supported.
+      </p>
       <div className="drop-actions">
         <button className="primary" onClick={() => input.current.click()}>Choose file</button>
-        <button onClick={onSample}>Try a sample statement</button>
+        <button onClick={() => onSample('sample-statement.xlsx')}>Try a sample statement</button>
+        <button onClick={() => onSample('sample-statement-encrypted.xlsx')}>
+          Try an encrypted sample (password: rahasia123)
+        </button>
       </div>
       <input
         ref={input}
@@ -148,6 +204,52 @@ function FileDrop({ onFile, onSample }) {
         }}
       />
     </section>
+  );
+}
+
+function PasswordPrompt({ fileName, busy, onSubmit, onCancel }) {
+  const [password, setPassword] = useState('');
+  const [show, setShow] = useState(false);
+  const [error, setError] = useState('');
+  return (
+    <form
+      className="panel unlock"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setError('');
+        const err = await onSubmit(password);
+        if (err) setError(err);
+      }}
+    >
+      <h2>This file is password-protected</h2>
+      <p className="muted">
+        Enter the password for <strong>{fileName}</strong>. Your bank usually says what it
+        is in the email the statement came with. It's used only in this browser tab.
+      </p>
+      <label htmlFor="pw">Password</label>
+      <div className="pw-row">
+        <input
+          id="pw"
+          type={show ? 'text' : 'password'}
+          autoFocus
+          autoComplete="off"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          aria-invalid={!!error}
+          aria-describedby={error ? 'pw-error' : undefined}
+        />
+        <button type="button" onClick={() => setShow(!show)} aria-pressed={show}>
+          {show ? 'Hide' : 'Show'}
+        </button>
+      </div>
+      {error && <p id="pw-error" className="error left" role="alert">{error}</p>}
+      <div className="unlock-actions">
+        <button type="submit" className="primary" disabled={busy || !password}>
+          {busy ? 'Unlocking…' : 'Unlock'}
+        </button>
+        <button type="button" onClick={onCancel}>Choose a different file</button>
+      </div>
+    </form>
   );
 }
 

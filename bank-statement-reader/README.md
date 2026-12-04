@@ -4,6 +4,7 @@ A React web app that reads a bank statement exported as Excel (`.xlsx`, `.xls`) 
 and shows money in, money out, a monthly breakdown and a searchable list of transactions.
 
 Files are parsed in the browser with [SheetJS](https://sheetjs.com); nothing is uploaded.
+Password-protected `.xlsx` files are decrypted in the browser too, after you enter the password.
 
 ## Run it
 
@@ -15,7 +16,26 @@ npm run build    # static site in dist/
 ```
 
 Click **Try a sample statement** to see it working with fictional data
-(`public/sample-statement.xlsx`, regenerated with `npm run sample`).
+(`public/sample-statement.xlsx`, regenerated with `npm run sample`), or
+**Try an encrypted sample** (password `rahasia123`).
+
+## Password-protected files
+
+Many banks email statements as `.xlsx` files with a password to open (often based on
+your date of birth). `src/decrypt.js` implements Office's file encryption
+([MS-OFFCRYPTO](https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-offcrypto/)):
+
+- **Agile** encryption (Excel 2010 and later; AES with SHA-1/256/384/512)
+- **Standard** encryption (Excel 2007; AES-128 with SHA-1)
+
+Files encrypted with Excel's built-in default password open without asking.
+Password-protected Excel 97–2003 `.xls` files (RC4) are not supported: open them in
+Excel and save as `.xlsx` first.
+
+The test fixtures in `src/fixtures/` are the sample statement encrypted with
+`rahasia123`: `agile.xlsx` with [msoffcrypto-tool](https://github.com/nolze/msoffcrypto-tool),
+`standard.xlsx` with `scripts/make-standard-fixture.cjs` (and checked with
+msoffcrypto-tool).
 
 ## How it reads a statement
 
@@ -38,7 +58,8 @@ Bank exports differ a lot, so `src/parser.js` detects the layout and the
 
 ```
 src/parser.js       reading, detection and parsing (no React)
-src/parser.test.js  unit tests
+src/decrypt.js      decrypting password-protected .xlsx files
+src/*.test.js       unit tests
 src/App.jsx         UI
 src/styles.css      styles
 ```
