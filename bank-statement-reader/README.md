@@ -36,6 +36,11 @@ description) and wins over the name's category.
 
 The start page shows the same diagram for the sample statement.
 
+On a phone the income labels sit inside the diagram, every box can be tapped
+through its label, and opening a box zooms in to just that box and its shops.
+Tables (shops, money in, months, transactions) turn into stacked cards with the
+category picker full width, and form fields use 16px text so iOS doesn't zoom in.
+
 `src/flow.js` builds the nodes and links (tested in `src/flow.test.js`);
 `src/MoneyFlow.jsx` lays them out with [d3-sankey](https://github.com/d3/d3-sankey)
 and draws the SVG. It has a table view, keyboard access to every clickable box, and

@@ -527,7 +527,7 @@ function Results({ transactions, fileName, prefs, onPrefs, detectedOwner }) {
         <section className="panel">
           <h2>By Month</h2>
           <div className="table-wrap">
-            <table className="months">
+            <table className="months cards">
               <thead>
                 <tr>
                   <th>Month</th>
@@ -606,7 +606,7 @@ function Results({ transactions, fileName, prefs, onPrefs, detectedOwner }) {
           Showing {visible.length} of {transactions.length} · total {fmtMoney(visibleTotal)}
         </p>
         <div className="table-wrap tall">
-          <table className="tx">
+          <table className="tx cards">
             <thead>
               <tr>
                 <th aria-sort={ariaSort('date')}><button onClick={() => sortBy('date')}>Date{arrow('date')}</button></th>

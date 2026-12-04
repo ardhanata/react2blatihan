@@ -78,36 +78,58 @@ export default function MoneyFlow({ transactions, notSpending, groupBy, onGroupB
   const layout = useMemo(() => {
     if (!width || !flow.links.length) return null;
     const narrow = width < 560;
-    const columns = flow.focus ? 4 : 3;
-    const left = narrow ? Math.round(width * 0.29) : Math.min(190, width * 0.2);
-    const right = narrow ? Math.round(width * 0.41) : Math.min(230, width * 0.24);
-    const perColumn = [0, 1, 2, 3].map(
-      (d) => flow.nodes.filter((n) => (n.kind === 'source' ? 0 : n.kind === 'account' ? 1 : n.kind === 'target' ? 2 : 3) === d).length,
-    );
-    const height = Math.max(narrow ? 300 : 360, Math.max(...perColumn) * (narrow ? 40 : ROW));
+    // A phone has no room for four columns: an opened box zooms in to just it and its shops.
+    const zoom = narrow && !!flow.focus;
+    const columns = zoom ? 2 : flow.focus ? 4 : 3;
+    const colOf = zoom ? (n) => (n.kind === 'detail' ? 1 : 0) : column;
+    const shown = zoom ? flow.nodes.filter((n) => n.id === flow.focus || n.kind === 'detail') : flow.nodes;
+    const ids = new Set(shown.map((n) => n.id));
+    // On a phone, income labels sit inside the chart (over the grey bands) instead of in a margin.
+    const inside = narrow && columns === 3;
+    const left = inside ? 0 : zoom ? Math.round(width * 0.36) : narrow ? Math.round(width * 0.29) : Math.min(190, width * 0.2);
+    const right = narrow ? Math.round(width * (inside ? 0.38 : 0.41)) : Math.min(230, width * 0.24);
+    const perColumn = [0, 1, 2, 3].map((d) => shown.filter((n) => colOf(n) === d).length);
+    const minGap = narrow ? 40 : 32; // room for two label lines and a finger
+    const height = Math.max(narrow ? 300 : 360, Math.max(...perColumn) * (narrow ? 44 : ROW));
     const gen = sankey()
       .nodeId((n) => n.id)
       .nodeWidth(NODE_WIDTH)
       .nodePadding(narrow ? 14 : 18)
-      .nodeAlign(column)
+      .nodeAlign(colOf)
       .nodeSort(null)
       .extent([
         [left, 8],
         [width - right, height - 8],
       ]);
     const graph = gen({
-      nodes: flow.nodes.map((n) => ({ ...n })),
-      links: flow.links.map((l) => ({ ...l })),
+      nodes: shown.map((n) => ({ ...n })),
+      links: flow.links.filter((l) => ids.has(l.source) && ids.has(l.target)).map((l) => ({ ...l })),
     });
-    const bottom = spreadLabels(graph.nodes, narrow ? 28 : 32);
-    gen.update(graph); // re-route links to the moved nodes
+    const bottom = spreadLabels(graph.nodes, minGap);
     const charWidth = narrow ? 5.9 : 7.2;
+    let leftChars = Math.floor((left - 10) / charWidth);
+    if (inside) {
+      // Move the account right so the income labels have room between it and the left edge.
+      const acctX = Math.round((width - right) * 0.72);
+      for (const n of graph.nodes) {
+        if (n.kind === 'account') {
+          n.x0 = acctX;
+          n.x1 = acctX + NODE_WIDTH;
+        }
+      }
+      leftChars = Math.floor((acctX - NODE_WIDTH - 16) / charWidth);
+    }
+    gen.update(graph); // re-route links to the moved nodes
     return {
       ...graph,
       height: Math.max(height, Math.ceil(bottom + 20)),
       narrow,
+      inside,
+      zoom,
       columns,
-      leftChars: Math.floor((left - 10) / charWidth),
+      minGap,
+      charWidth,
+      leftChars,
       rightChars: Math.floor((right - 10) / charWidth),
     };
   }, [flow, width]);
@@ -158,6 +180,7 @@ export default function MoneyFlow({ transactions, notSpending, groupBy, onGroupB
   };
 
   const showTip = (e, id, text) => {
+    if (e.pointerType && e.pointerType !== 'mouse') return; // a tap opens the box; no tooltip left over
     const box = wrap.current.getBoundingClientRect(); // read in an event handler, not during render
     const p = e.touches?.[0] || e;
     setHover({ id, text, x: (p.clientX ?? box.left + box.width / 2) - box.left, y: (p.clientY ?? box.top) - box.top });
@@ -215,7 +238,7 @@ export default function MoneyFlow({ transactions, notSpending, groupBy, onGroupB
       {asTable ? (
         <FlowTable flow={flow} scale={scale} />
       ) : (
-        <div ref={wrap} className="flow-canvas" onMouseLeave={() => setHover(null)}>
+        <div ref={wrap} className="flow-canvas" onPointerLeave={() => setHover(null)}>
           {layout && (
             <svg
               width={width}
@@ -233,7 +256,7 @@ export default function MoneyFlow({ transactions, notSpending, groupBy, onGroupB
                       d={sankeyLinkHorizontal()(l)}
                       className={`link ${l.kind} ${related?.has(id) ? 'on' : ''}`}
                       strokeWidth={Math.max(1, l.width)}
-                      onMouseMove={(e) => showTip(e, id, `${l.source.label} → ${l.target.label}\n${fmt(l.value)} · ${pct(l.value, scale)} of money out`)}
+                      onPointerMove={(e) => showTip(e, id, `${l.source.label} → ${l.target.label}\n${fmt(l.value)} · ${pct(l.value, scale)} of money out`)}
                     />
                   );
                 })}
@@ -242,13 +265,19 @@ export default function MoneyFlow({ transactions, notSpending, groupBy, onGroupB
                 {layout.nodes.map((n) => {
                   const interactive =
                     onDrill && (n.kind === 'detail' || (n.kind === 'target' && n.items.length > 0) || (n.kind === 'source' && !!n.groupKey));
-                  const labelLeft = n.kind === 'source' || (n.kind === 'target' && layout.columns === 4 && n.id !== flow.focus);
+                  const labelLeft =
+                    (n.kind === 'source' && !layout.inside) ||
+                    (n.kind === 'target' && (layout.zoom || (layout.columns === 4 && n.id !== flow.focus)));
                   const labelRight = !labelLeft && n.kind !== 'account';
                   const x = labelLeft ? n.x0 - 8 : n.x1 + 8;
                   const cy = (n.y0 + n.y1) / 2;
-                  const twoLines = n.y1 - n.y0 > 2 || !layout.narrow;
-                  const chars = labelLeft ? layout.leftChars : layout.rightChars;
+                  const chars = labelLeft || n.kind === 'source' ? layout.leftChars : layout.rightChars;
                   const share = shareOf(n);
+                  // The tap area covers the box and its label, at least a finger tall.
+                  const labelW = n.kind === 'account' ? 0 : Math.min(chars, Math.max(n.label.length, 12)) * layout.charWidth + 8;
+                  const hitX = labelLeft ? n.x0 - labelW - 8 : n.x0 - 6;
+                  const hitW = n.x1 - n.x0 + 12 + labelW;
+                  const hitH = Math.max(n.y1 - n.y0 + 8, layout.minGap - 2);
                   return (
                     <g
                       key={n.id}
@@ -264,26 +293,25 @@ export default function MoneyFlow({ transactions, notSpending, groupBy, onGroupB
                           activate(n);
                         }
                       }}
-                      onFocus={() => focusTip(n)}
+                      onFocus={(e) => e.currentTarget.matches(':focus-visible') && focusTip(n)}
                       onBlur={() => setHover(null)}
-                      onMouseMove={(e) => showTip(e, n.id, tipFor(n))}
+                      onPointerMove={(e) => showTip(e, n.id, tipFor(n))}
                     >
                       <rect x={n.x0} y={n.y0} width={n.x1 - n.x0} height={Math.max(2, n.y1 - n.y0)} rx="3" />
                       {/* larger invisible hit area */}
-                      <rect className="hit" x={n.x0 - 6} y={n.y0 - 4} width={n.x1 - n.x0 + 12} height={Math.max(2, n.y1 - n.y0) + 8} />
+                      <rect className="hit" x={hitX} y={cy - hitH / 2} width={hitW} height={hitH} />
                       {n.kind === 'account' ? (
-                        <text x={(n.x0 + n.x1) / 2} y={n.y0 - 2} dy="-0.35em" textAnchor="middle" className="label strong">
+                        // On a phone the income labels use the space above the account bar, so its name goes below.
+                        <text x={(n.x0 + n.x1) / 2} y={layout.inside ? n.y1 + 4 : n.y0 - 2} dy={layout.inside ? '0.9em' : '-0.35em'} textAnchor="middle" className="label strong">
                           {layout.narrow ? 'Account' : 'Your account'}
                         </text>
                       ) : (
                         (labelLeft || labelRight) && (
-                          <text x={x} y={cy} textAnchor={labelLeft ? 'end' : 'start'} className="label">
-                            <tspan x={x} dy={twoLines ? '-0.25em' : '0.35em'} className="name">{clip(n.label, chars)}</tspan>
-                            {twoLines && (
-                              <tspan x={x} dy="1.2em" className="value">
-                                {layout.narrow ? compactFmt.format(n.value) : fmt(n.value)} · {share}
-                              </tspan>
-                            )}
+                          <text x={x} y={cy} textAnchor={labelLeft ? 'end' : 'start'} className={`label ${n.kind === 'source' && layout.inside ? 'halo' : ''}`}>
+                            <tspan x={x} dy="-0.25em" className="name">{clip(n.label, chars)}</tspan>
+                            <tspan x={x} dy="1.2em" className="value">
+                              {layout.narrow ? compactFmt.format(n.value) : fmt(n.value)} · {share}
+                            </tspan>
                           </text>
                         )
                       )}

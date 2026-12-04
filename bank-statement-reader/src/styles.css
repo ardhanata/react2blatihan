@@ -354,3 +354,105 @@ table.tx .sub { display: block; font-size: 0.75rem; color: var(--muted); }
   .recat label.inline { display: block; }
   .recat select { display: block; width: 100%; max-width: none; margin: 6px 0 0; }
 }
+
+/* ---------- Phones ---------- */
+@media (max-width: 640px) {
+  /* Header: file name shrinks, the button stays on one line */
+  .topbar { gap: 4px 12px; }
+  .topbar h1 { font-size: 1.05rem; }
+  .file-info { flex: 1 1 100%; justify-content: space-between; gap: 12px; font-size: 0.85rem; }
+  .file-info span { max-width: none; flex: 1; min-width: 0; }
+  .file-info button { white-space: nowrap; min-height: 40px; }
+
+  /* Summary: two compact columns, the date range across the bottom */
+  .stats { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .stat { padding: 9px 12px; }
+  .stat-label, .stat-note { font-size: 0.75rem; }
+  .stat-value { font-size: 1.02rem; }
+  .stats > .stat:has(.stat-value.small) { grid-column: 1 / -1; order: 9; }
+  .stat-value.small { padding-top: 0; }
+  .panel { padding: 14px; }
+  .tabs button { flex: 1; min-height: 44px; }
+
+  /* Bigger targets for small controls */
+  .toolbar > * { flex: 1 1 auto; }
+  .toolbar select, .toolbar input, .toolbar button { min-height: 44px; }
+  .chip-button { min-height: 40px; }
+  .barrow { padding: 11px 2px; }
+  button.link { min-height: 32px; }
+  td button.link, th button { min-height: 0; }
+  table.cards td button.link { min-height: 36px; text-align: left; }
+
+  /* Tables turn into stacked cards */
+  table.cards, table.cards tbody, table.cards tfoot { display: block; }
+  table.cards thead { display: none; }
+  table.cards tr { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; row-gap: 2px; padding: 11px 2px; border-bottom: 1px solid var(--line); }
+  table.cards td { border: 0; padding: 0; min-width: 0; }
+
+  /* Shops & people: name | total / method | times / category picker */
+  table.shops td:nth-child(1) { grid-area: 1 / 1; }
+  table.shops td:nth-child(4) { grid-area: 1 / 2; font-weight: 600; }
+  table.shops td:nth-child(2) { grid-area: 2 / 1; font-size: 0.8rem; }
+  table.shops td:nth-child(3) { grid-area: 2 / 2; font-size: 0.8rem; color: var(--muted); }
+  table.shops td:nth-child(3)::after { content: '×'; }
+  table.shops td:nth-child(5) { display: none; }
+  table.shops td:nth-child(6) { grid-column: 1 / -1; grid-row: 3; margin-top: 6px; }
+
+  /* Money in: payer | total / times | share / type picker */
+  table.payers td:nth-child(1) { grid-area: 1 / 1; }
+  table.payers td:nth-child(3) { grid-area: 1 / 2; font-weight: 600; }
+  table.payers td:nth-child(2) { grid-area: 2 / 1; font-size: 0.8rem; color: var(--muted); text-align: left; }
+  table.payers td:nth-child(2)::after { content: '× received'; }
+  table.payers td:nth-child(4) { grid-area: 2 / 2; font-size: 0.8rem; }
+  table.payers td:nth-child(5) { grid-column: 1 / -1; grid-row: 3; margin-top: 6px; }
+  table.cards select { width: 100%; min-height: 42px; font-size: 0.9rem; }
+
+  /* By month: month | count, then In, Out and Net as labelled lines */
+  table.months.cards td:nth-child(1) { grid-area: 1 / 1; }
+  table.months.cards td:nth-child(5) { grid-area: 1 / 2; color: var(--muted); font-size: 0.8rem; align-self: center; }
+  table.months.cards td:nth-child(5)::after { content: ' payments'; }
+  table.months.cards td:nth-child(n+2):nth-child(-n+4) { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 12px; }
+  table.months.cards td:nth-child(n+2):nth-child(-n+4)::before { color: var(--muted); font-size: 0.85rem; }
+  table.months.cards td:nth-child(2)::before { content: 'In'; }
+  table.months.cards td:nth-child(3)::before { content: 'Out'; }
+  table.months.cards td:nth-child(4)::before { content: 'Net'; }
+
+  /* Transactions: description | amount / category | date; sort buttons stay */
+  table.tx.cards thead { display: block; position: sticky; top: 0; z-index: 1; background: var(--surface); }
+  table.tx.cards thead tr { display: flex; gap: 6px; align-items: center; padding: 6px 2px; grid-template-columns: none; }
+  table.tx.cards thead tr::before { content: 'Sort by'; font-size: 0.8rem; color: var(--muted); margin-right: 4px; }
+  table.tx.cards th { position: static; border: 0; padding: 0; text-align: left; }
+  table.tx.cards th:nth-child(n+4) { display: none; }
+  table.tx.cards th button { min-height: 34px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 0.8rem; }
+  table.tx.cards td:nth-child(2) { grid-area: 1 / 1; overflow-wrap: anywhere; }
+  table.tx.cards td:nth-child(3) { grid-area: 1 / 2; font-weight: 600; }
+  table.tx.cards td:nth-child(4) { grid-area: 2 / 1; font-size: 0.8rem; color: var(--muted); }
+  table.tx.cards td:nth-child(4) .sub { display: inline; }
+  table.tx.cards td:nth-child(4) .sub::before { content: ' · '; }
+  table.tx.cards td:nth-child(1) { grid-area: 2 / 2; font-size: 0.8rem; color: var(--muted); text-align: right; white-space: nowrap; }
+  table.tx.cards td:nth-child(5) { display: none; }
+  table.tx.cards tbody tr { contain-intrinsic-size: auto 78px; }
+
+  /* Month-by-month matrix keeps scrolling sideways, with the category column pinned */
+  .matrix th:first-child, .matrix td:first-child { position: sticky; left: 0; background: var(--surface); z-index: 1; box-shadow: 1px 0 0 var(--line); }
+  .matrix td:first-child { white-space: normal; min-width: 8.5rem; }
+}
+
+@media (max-width: 640px) {
+  /* iOS zooms into any field with text under 16px */
+  input, select, textarea,
+  table.cards select, .payments td select, .merchants select, .recat select { font-size: 16px; }
+  .unlock { padding: 18px; margin-top: 3vh; }
+  .unlock p { overflow-wrap: anywhere; }
+  .drop { padding: 32px 16px; margin-top: 2vh; }
+  .drop-actions { flex-direction: column; align-items: stretch; }
+  .drop-actions button { min-height: 44px; }
+  .checks label { padding: 5px 0; }
+  .payments-head .flow-controls { width: 100%; }
+  .payments-head .flow-controls button { flex: 1 1 auto; }
+}
+
+/* Touch screens of any size (tablets get the desktop layout) */
+@media (pointer: coarse) {
+  .file-info button, th button { min-height: 40px; }
+}

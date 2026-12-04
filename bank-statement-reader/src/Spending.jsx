@@ -291,7 +291,7 @@ function MoneyIn({ transactions, byCategory, onOverride, onDrill }) {
         ))}
       </ul>
       <div className="table-wrap">
-        <table className="merchants">
+        <table className="merchants payers cards">
           <thead>
             <tr>
               <th>From</th>
@@ -362,7 +362,7 @@ function Merchants({ groups, total, onOverride, onDrill }) {
         </select>
       </div>
       <div className="table-wrap">
-        <table className="merchants">
+        <table className="merchants shops cards">
           <thead>
             <tr>
               <th>Name</th>
