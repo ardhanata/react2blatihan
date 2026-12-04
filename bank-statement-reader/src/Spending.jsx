@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { CATEGORIES, CHANNELS, CHANNEL_HINTS, groupSpending } from './categorize.js';
+import MoneyFlow from './MoneyFlow.jsx';
 
 const moneyFmt = new Intl.NumberFormat(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 });
 const monthFmt = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short' });
@@ -14,6 +15,8 @@ const monthLabel = (key, f = monthFmt) => {
 
 export default function Spending({ transactions, prefs, onPrefs, ownerName, onDrill }) {
   const [month, setMonth] = useState('all');
+  const [flowBy, setFlowBy] = useState('category');
+  const [undo, setUndo] = useState(null); // categories before the last reset
   const { notSpending, overrides } = prefs;
 
   const months = useMemo(() => [...new Set(transactions.map((t) => monthKey(t.date)))].sort(), [transactions]);
@@ -53,6 +56,14 @@ export default function Spending({ transactions, prefs, onPrefs, ownerName, onDr
         </label>
       </div>
 
+      <MoneyFlow
+        transactions={inPeriod}
+        notSpending={notSpending}
+        groupBy={flowBy}
+        onGroupBy={setFlowBy}
+        onDrill={(filter) => onDrill({ ...filter, month })}
+      />
+
       <section className="stats">
         <Tile label="Spending" value={fmt(total)} note={`${byCategory.reduce((s, g) => s + g.count, 0)} payments`} />
         {month === 'all' && months.length > 1 && (
@@ -75,11 +86,11 @@ export default function Spending({ transactions, prefs, onPrefs, ownerName, onDr
 
       <div className="two-col">
         <section className="panel">
-          <h2>Where your money went</h2>
+          <h2>Where Your Money Went</h2>
           <BarList groups={byCategory} total={total} label={(g) => g.key} onDrill={(g) => onDrill({ category: g.key, month })} />
         </section>
         <section className="panel">
-          <h2>How you paid</h2>
+          <h2>How You Paid</h2>
           <p className="hint">Click a payment method to see where the money went.</p>
           <BarList
             groups={byChannel}
@@ -102,7 +113,9 @@ export default function Spending({ transactions, prefs, onPrefs, ownerName, onDr
           Your name as it appears on the statement
           <input
             value={prefs.ownerName ?? ownerName}
-            placeholder="e.g. BUDI SANTOSO"
+            name="ownerName"
+            autoComplete="off"
+            placeholder="BUDI SANTOSO…"
             onChange={(e) => onPrefs({ ...prefs, ownerName: e.target.value })}
           />
           <span className="hint">
@@ -117,6 +130,8 @@ export default function Spending({ transactions, prefs, onPrefs, ownerName, onDr
               <label key={c}>
                 <input
                   type="checkbox"
+                  name="countAsSpending"
+                  value={c}
                   checked={!notSpending.includes(c)}
                   onChange={(e) =>
                     onPrefs({
@@ -132,8 +147,30 @@ export default function Spending({ transactions, prefs, onPrefs, ownerName, onDr
         </fieldset>
         {Object.keys(overrides).length > 0 && (
           <p>
-            You've re-categorized {Object.keys(overrides).length} merchant(s).{' '}
-            <button className="link" onClick={() => onPrefs({ ...prefs, overrides: {} })}>Reset</button>
+            You’ve re-categorized {Object.keys(overrides).length} merchant(s).{' '}
+            <button
+              className="link"
+              onClick={() => {
+                setUndo(overrides);
+                onPrefs({ ...prefs, overrides: {} });
+              }}
+            >
+              Reset Categories
+            </button>
+          </p>
+        )}
+        {undo && Object.keys(overrides).length === 0 && (
+          <p role="status">
+            Your categories were reset.{' '}
+            <button
+              className="link"
+              onClick={() => {
+                onPrefs({ ...prefs, overrides: undo });
+                setUndo(null);
+              }}
+            >
+              Undo
+            </button>
           </p>
         )}
         <p className="hint">These settings are saved in this browser only.</p>
@@ -211,13 +248,13 @@ function Merchants({ groups, total, onOverride, onDrill }) {
   const shown = showAll ? list : list.slice(0, 25);
   return (
     <section className="panel">
-      <h2>Shops and people you paid</h2>
+      <h2>Shops & People You Paid</h2>
       <p className="hint">
-        The category is a guess from the name. If it's wrong, change it here; the app
+        The category is a guess from the name. If it’s wrong, change it here; the app
         remembers your choice for that name.
       </p>
       <div className="toolbar">
-        <input type="search" placeholder="Search names or categories" aria-label="Search names or categories" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <input type="search" name="merchantQuery" placeholder="Search names or categories…" aria-label="Search names or categories" value={query} onChange={(e) => setQuery(e.target.value)} />
         <select aria-label="Payment method" value={channel} onChange={(e) => setChannel(e.target.value)}>
           <option value="all">All payment methods</option>
           {channels.map((c) => <option key={c} value={c}>{CHANNELS[c]}</option>)}
@@ -282,7 +319,7 @@ function MonthByCategory({ transactions, months, notSpending }) {
   const monthTotals = months.map((m) => rows.reduce((s, r) => s + r.per[m], 0));
   return (
     <section className="panel">
-      <h2>Month by month</h2>
+      <h2>Month by Month</h2>
       <div className="table-wrap">
         <table className="matrix">
           <thead>

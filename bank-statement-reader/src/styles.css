@@ -18,7 +18,14 @@
 }
 
 * { box-sizing: border-box; }
+html { color-scheme: light; -webkit-tap-highlight-color: rgb(31 95 74 / 0.15); }
 body { margin: 0; }
+h1, h2 { text-wrap: balance; }
+button, select, input, a { touch-action: manipulation; }
+@media (pointer: fine) { html { overscroll-behavior: none; } }
+
+.skip-link { position: absolute; left: 12px; top: -48px; z-index: 10; background: var(--accent); color: #fff; padding: 8px 12px; border-radius: 6px; }
+.skip-link:focus-visible { top: 8px; }
 
 button, input, select {
   font: inherit;
@@ -34,7 +41,9 @@ button, select, input {
 }
 
 button { cursor: pointer; }
-button:hover { border-color: #b9bdb6; }
+button:hover { border-color: #8f958f; }
+select { background-color: var(--surface); color: var(--text); }
+button.link:hover { color: #123c2f; text-decoration-thickness: 2px; }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 button.primary:hover { background: #184c3b; }
 button.link {
@@ -241,8 +250,74 @@ legend { font-weight: 600; font-size: 0.9rem; margin-bottom: 6px; }
 .checks input { min-height: 0; }
 
 .chip { display: flex; gap: 12px; align-items: center; background: var(--accent-soft); border-radius: 6px; padding: 6px 10px; margin: 12px 0 0; font-size: 0.88rem; width: fit-content; }
+table.tx tbody tr { content-visibility: auto; contain-intrinsic-size: auto 52px; }
 table.tx .sub { display: block; font-size: 0.75rem; color: var(--muted); }
 
 @media (max-width: 640px) {
   .two-col { grid-template-columns: 1fr; }
+}
+
+/* Start page */
+.hero { text-align: center; margin-top: 4vh; }
+.hero h2 { font-size: clamp(1.6rem, 4vw, 2.3rem); margin: 0 0 8px; text-wrap: balance; }
+.hero p { color: var(--muted); max-width: 56ch; margin: 0 auto; text-wrap: pretty; }
+.hero + .drop { margin-top: 0; }
+
+/* Money flow (Sankey) */
+.flow-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.flow-head h2 { margin-bottom: 2px; font-size: 1.15rem; }
+.flow-head .hint { margin: 0; }
+.flow-controls { display: flex; gap: 8px; flex-wrap: wrap; }
+.flow-canvas { position: relative; min-height: 120px; }
+.flow-canvas svg { display: block; overflow: visible; }
+
+.flow .link { fill: none; opacity: 0.32; transition: opacity 150ms ease; }
+.flow .link.in { stroke: #9aa39d; }
+.flow .link.spend { stroke: var(--accent); }
+.flow .link.other { stroke: #b9bdb6; opacity: 0.4; }
+.flow svg.is-hovering .link { opacity: 0.12; }
+.flow svg.is-hovering .link.on { opacity: 0.6; }
+
+.flow .node rect { fill: var(--accent); transition: opacity 150ms ease; }
+.flow .node.source rect { fill: #5e6461; }
+.flow .node.account rect { fill: var(--text); }
+.flow .node.muted rect { fill: #a7ada8; }
+.flow .node rect.hit { fill: transparent; }
+.flow .node.interactive { cursor: pointer; outline: none; }
+.flow .node.interactive:hover rect:not(.hit),
+.flow .node.open rect:not(.hit) { fill: #123c2f; }
+.flow .node.interactive:focus-visible rect.hit { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 3 2; }
+.flow svg.is-hovering .node:not(.on) { opacity: 0.45; }
+
+.flow .label { font-size: 12.5px; fill: var(--text); paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
+.flow .label .value { fill: var(--muted); font-variant-numeric: tabular-nums; font-size: 11.5px; }
+.flow svg.narrow .label { font-size: 11px; stroke-width: 3px; }
+.flow svg.narrow .label .value { font-size: 10.5px; }
+.flow .label.strong { font-weight: 600; }
+.flow .node.interactive:hover .name,
+.flow .node.open .name { text-decoration: underline; }
+
+.flow-tip {
+  position: absolute;
+  pointer-events: none;
+  transform: translate(12px, -50%);
+  background: var(--text);
+  color: #fff;
+  border-radius: 6px;
+  padding: 7px 10px;
+  font-size: 0.82rem;
+  max-width: 260px;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.18);
+  z-index: 2;
+}
+.flow-tip[data-flip='true'] { transform: translate(calc(-100% - 12px), -50%); }
+.flow-tip .tip-title { font-weight: 600; overflow-wrap: anywhere; }
+.flow-tip .tip-value { font-variant-numeric: tabular-nums; }
+.flow-tip .tip-note { color: #c8cdc9; margin-top: 2px; }
+.flow-focus { margin: 8px 0 0; font-size: 0.88rem; color: var(--muted); }
+
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .flow .link, .flow .node rect { transition: none; }
 }

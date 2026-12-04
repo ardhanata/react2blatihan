@@ -19,6 +19,20 @@ Click **Try a sample statement** to see it working with fictional data
 (`public/sample-statement.xlsx`, regenerated with `npm run sample`), or
 **Try an encrypted sample** (password `rahasia123`).
 
+## Money flow
+
+The main view is a Sankey diagram of the period: where money came from (salary and
+other income, your other accounts, or your balance when you spent more than came in),
+through your account, to where it went, by category or by payment method (QRIS,
+virtual account, e-wallet…). Click a box on the right to follow the money on to the
+shops and people behind it, then click one of those to see its transactions. The
+start page shows the same diagram for the sample statement.
+
+`src/flow.js` builds the nodes and links (tested in `src/flow.test.js`);
+`src/MoneyFlow.jsx` lays them out with [d3-sankey](https://github.com/d3/d3-sankey)
+and draws the SVG. It has a table view, keyboard access to every clickable box, and
+tooltips on hover and focus.
+
 ## Tracking spending
 
 The **Spending** tab sorts every payment by what it was for:
@@ -77,6 +91,8 @@ src/parser.js       reading, detection and parsing (no React)
 src/decrypt.js      decrypting password-protected .xlsx files
 src/categorize.js   payment method, merchant and category for each transaction
 src/Spending.jsx    the Spending tab
+src/flow.js         nodes and links for the money-flow diagram
+src/MoneyFlow.jsx   the money-flow (Sankey) diagram
 src/*.test.js       unit tests
 src/App.jsx         UI
 src/styles.css      styles

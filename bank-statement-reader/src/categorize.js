@@ -45,13 +45,13 @@ export const CHANNELS = {
 
 /** What each payment method means, shown in the Spending tab. */
 export const CHANNEL_HINTS = {
-  qris: "Scan-to-pay QR code. The bank records the shop's name, so these are sorted by shop.",
+  qris: "Scan-to-pay QR code. The bank records the shop’s name, so these are sorted by shop.",
   ewallet:
-    "Money moved into an e-wallet or e-money card. What you bought with it is only in the wallet app's history. " +
-    "Top-ups to a phone number that isn't yours count as transfers to others.",
+    "Money moved into an e-wallet or e-money card. What you bought with it is only in the wallet app’s history. " +
+    "Top-ups to a phone number that isn’t yours count as transfers to others.",
   va:
     'Virtual account (VA) payments for online orders. Midtrans, Xendit and similar are payment companies used by ' +
-    "many shops, so the shop isn't named: match the VA number in the transaction with your order emails.",
+    "many shops, so the shop isn’t named: match the VA number in the transaction with your order emails.",
 };
 
 const EWALLETS = [
@@ -194,7 +194,8 @@ export function parseDescription(description, lines = null) {
   if (/^(Transfer|Trsf|TRF|Pemindahbukuan|Overbooking|BI-?FAST|SKN|RTGS|Kliring)\b/i.test(d)) {
     const rest = d
       .replace(/^(\S+\s+){1,2}(ke|dari|to|from|cr|db)\s+/i, '')
-      .replace(/^(\S+\s+){1,2}antar\s+\S+\s+/i, ''); // "Transfer antar Mandiri NAME"
+      .replace(/^(\S+\s+){1,2}antar\s+\S+\s+/i, '') // "Transfer antar Mandiri NAME"
+      .replace(/^(dari|ke|from|to)\s+/i, ''); // "TRSF E-BANKING CR DARI TEMAN"
     return { channel: 'transfer', merchant: clean(rest) || clean(d) };
   }
   if (/^(Debit|Pembelian|Purchase|EDC|POS)\b/i.test(d)) {
@@ -217,7 +218,7 @@ const RULES = [
   ['E-wallet top-up', /\b(e-?money|flazz|brizzi|tapcash|jakcard|kaspro|top ?up)\b/i],
   ['Health', /\b(rs|rsia|rsu|rsud|hospital|hermina|siloam|mayapada|mitra keluarga|klinik|clinic|dental|dokter|apotek|apotik|pharmacy|kimia farma|guardian|k-24|century|halodoc|optik|laboratorium|prodia|bpjs kesehatan)\b/i],
   ['Online shopping', /\b(shopee|tokopedia|lazada|blibli|tiktok ?shop|bukalapak|zalora|jd\.id|alibaba|amazon|sociolla)\b/i],
-  ['Groceries', /\b(indomaret|idm|alfamart|alfamidi|alfagift|alfa|algo|midi|daily fresh|superindo|super indo|hypermart|transmart|carrefour|lotte mart|giant|hero|ranch market|farmers market|grand lucky|aeon|yogya|sayurbox|segari|astro|fmi|lawson|family ?mart|circle ?k|minimarket|swalayan|pasar)\b/i],
+  ['Groceries', /\b(indomaret|idm|alfamart|alfamidi|alfagift|alfa|algo|midi|daily fresh|superindo|super indo|hypermart|transmart|carrefour|lotte mart|giant|hero|ranch market|farmers market|grand lucky|aeon|yogya|sayurbox|segari|astro|fmi|lawson|family ?mart|circle ?k|minimarket|supermarket|belanja|swalayan|pasar)\b/i],
   ['Transport', /\b(kai|kereta|krl|commuter|kcic|whoosh|mrt|lrt|transjakarta|tije|damri|bluebird|blue bird|gojek|goride|gocar|grab|maxim|indrive|spbu|pertamina|shell|bp|vivo|parkir|parking|tol|e-?toll|jasa marga|garuda|lion|citilink|batik|airasia|traveloka|tiket\.com|pelni|bengkel|ban|motor|oli|cuci mobil|planet ban)\b/i],
   ['Bills & phone', /\b(pln|listrik|token|pdam|air minum|telkom|indihome|first ?media|biznet|myrepublic|cbn|pulsa|paket data|recharge|cell|telkomsel|xl|axis|indosat|im3|smartfren|tri|by\.u|bpjs|pbb|samsat|internet|wifi|netflix|spotify|youtube|google|apple\.com|icloud)\b/i],
   ['Entertainment', /\b(cgv|xxi|cinepolis|cinema|bioskop|karaoke|inul|happy puppy|timezone|ticket|tiket|loket|steam|playstation|game|konser)\b/i],

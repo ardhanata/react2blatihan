@@ -1,0 +1,309 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { sankey, sankeyLinkHorizontal } from 'd3-sankey';
+import { buildFlow } from './flow.js';
+
+const moneyFmt = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
+const compactFmt = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
+const fmt = (n) => moneyFmt.format(Math.round(n));
+const pct = (n, total) => (total ? `${Math.round((n / total) * 100)}%` : '');
+const clip = (s, max) => (s.length > max ? `${s.slice(0, Math.max(max - 1, 1))}…` : s);
+
+const NODE_WIDTH = 12;
+const ROW = 46; // vertical room per node in the busiest column
+const column = (n) => (n.kind === 'source' ? 0 : n.kind === 'account' ? 1 : n.kind === 'target' ? 2 : 3);
+
+/** Pushes nodes in each column apart so their two-line labels never overlap. */
+function spreadLabels(nodes, minGap) {
+  const cols = new Map();
+  for (const n of nodes) {
+    if (!cols.has(column(n))) cols.set(column(n), []);
+    cols.get(column(n)).push(n);
+  }
+  let bottom = 0;
+  for (const list of cols.values()) {
+    list.sort((a, b) => a.y0 - b.y0);
+    let prevCenter = -Infinity;
+    let prevBottom = -Infinity;
+    for (const n of list) {
+      const h = n.y1 - n.y0;
+      const y0 = Math.max(n.y0, prevBottom + 4, prevCenter + minGap - h / 2);
+      n.y0 = y0;
+      n.y1 = y0 + h;
+      prevCenter = y0 + h / 2;
+      prevBottom = n.y1;
+    }
+    bottom = Math.max(bottom, prevBottom);
+  }
+  return bottom;
+}
+
+/**
+ * The money-flow (Sankey) diagram.
+ * onDrill({ category | channel | merchant }) opens matching transactions; omit it for a read-only preview.
+ */
+export default function MoneyFlow({ transactions, notSpending, groupBy, onGroupBy, onDrill, title = 'Where your money flows' }) {
+  const wrap = useRef(null);
+  const [width, setWidth] = useState(0);
+  const [focus, setFocus] = useState(null);
+  const [hover, setHover] = useState(null); // { id, x, y, text }
+  const [asTable, setAsTable] = useState(false);
+
+  // Measure in an effect, never during render.
+  useEffect(() => {
+    const el = wrap.current;
+    if (!el) return undefined;
+    const ro = new ResizeObserver(([entry]) => setWidth(Math.floor(entry.contentRect.width)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  useEffect(() => setFocus(null), [groupBy, transactions]);
+
+  const flow = useMemo(
+    () => buildFlow(transactions, { notSpending, groupBy, focus }),
+    [transactions, notSpending, groupBy, focus],
+  );
+  const scale = flow.totalOut || 1;
+
+  const layout = useMemo(() => {
+    if (!width || !flow.links.length) return null;
+    const narrow = width < 560;
+    const columns = flow.focus ? 4 : 3;
+    const left = narrow ? Math.round(width * 0.29) : Math.min(190, width * 0.2);
+    const right = narrow ? Math.round(width * 0.41) : Math.min(230, width * 0.24);
+    const perColumn = [0, 1, 2, 3].map(
+      (d) => flow.nodes.filter((n) => (n.kind === 'source' ? 0 : n.kind === 'account' ? 1 : n.kind === 'target' ? 2 : 3) === d).length,
+    );
+    const height = Math.max(narrow ? 300 : 360, Math.max(...perColumn) * (narrow ? 40 : ROW));
+    const gen = sankey()
+      .nodeId((n) => n.id)
+      .nodeWidth(NODE_WIDTH)
+      .nodePadding(narrow ? 14 : 18)
+      .nodeAlign(column)
+      .nodeSort(null)
+      .extent([
+        [left, 8],
+        [width - right, height - 8],
+      ]);
+    const graph = gen({
+      nodes: flow.nodes.map((n) => ({ ...n })),
+      links: flow.links.map((l) => ({ ...l })),
+    });
+    const bottom = spreadLabels(graph.nodes, narrow ? 28 : 32);
+    gen.update(graph); // re-route links to the moved nodes
+    const charWidth = narrow ? 5.9 : 7.2;
+    return {
+      ...graph,
+      height: Math.max(height, Math.ceil(bottom + 20)),
+      narrow,
+      columns,
+      leftChars: Math.floor((left - 10) / charWidth),
+      rightChars: Math.floor((right - 10) / charWidth),
+    };
+  }, [flow, width]);
+
+  const related = useMemo(() => {
+    if (!hover || !layout) return null;
+    const ids = new Set([hover.id]);
+    for (const l of layout.links) {
+      if (l.source.id === hover.id || l.target.id === hover.id || `${l.source.id}>${l.target.id}` === hover.id) {
+        ids.add(l.source.id);
+        ids.add(l.target.id);
+        ids.add(`${l.source.id}>${l.target.id}`);
+      }
+    }
+    return ids;
+  }, [hover, layout]);
+
+  const activate = (node) => {
+    if (!onDrill) return;
+    if (node.kind === 'target' && node.items.length) setFocus(focus === node.id ? null : node.id);
+    if (node.kind === 'detail') {
+      if (node.merchantKey) onDrill({ merchant: node.merchantKey });
+      else {
+        const parent = flow.nodes.find((n) => n.id === flow.focus);
+        onDrill(groupBy === 'channel' ? { channel: parent.groupKey } : { category: parent.groupKey });
+      }
+    }
+  };
+
+  const showTip = (e, id, text) => {
+    const box = wrap.current.getBoundingClientRect(); // read in an event handler, not during render
+    const p = e.touches?.[0] || e;
+    setHover({ id, text, x: (p.clientX ?? box.left + box.width / 2) - box.left, y: (p.clientY ?? box.top) - box.top });
+  };
+  const focusTip = (node) =>
+    setHover({ id: node.id, text: tipFor(node), x: node.x0 < width / 2 ? node.x1 + 12 : node.x0 - 12, y: (node.y0 + node.y1) / 2, flip: node.x0 >= width / 2 });
+  // Money in is a share of everything that came in; money out of everything that went out.
+  const shareOf = (node) =>
+    node.kind === 'source' || node.id === 'tgt:kept'
+      ? pct(node.value, Math.max(flow.totalIn, flow.totalOut))
+      : pct(node.value, scale);
+  const tipFor = (node) => {
+    const share = shareOf(node);
+    const extra = node.folded ? `\nIncludes ${node.folded.length}: ${node.folded.slice(0, 4).join(', ')}${node.folded.length > 4 ? '…' : ''}` : '';
+    const hint =
+      onDrill && node.kind === 'target' && node.items.length
+        ? `\n${flow.focus === node.id ? 'Click to close' : 'Click to see shops & people'}`
+        : onDrill && node.kind === 'detail'
+          ? '\nClick to see transactions'
+          : '';
+    return `${node.label}\n${fmt(node.value)} · ${share}${extra}${hint}`;
+  };
+
+  const summary =
+    `Money in ${fmt(flow.totalIn)}, money out ${fmt(flow.totalOut)}. ` +
+    flow.nodes
+      .filter((n) => n.kind === 'target')
+      .slice(0, 5)
+      .map((n) => `${n.label} ${pct(flow.links.find((l) => l.target === n.id)?.value || 0, scale)}`)
+      .join(', ');
+
+  return (
+    <section className="panel flow" aria-labelledby="flow-title">
+      <div className="flow-head">
+        <div>
+          <h2 id="flow-title">{title}</h2>
+          <p className="hint">
+            {onDrill ? 'Click a box on the right to follow the money to shops and people.' : 'Example with a fictional statement.'}
+          </p>
+        </div>
+        <div className="flow-controls">
+          {onGroupBy && (
+            <div className="segmented" role="group" aria-label="Show money going to">
+              {[['category', 'Categories'], ['channel', 'Payment Methods']].map(([v, l]) => (
+                <button key={v} aria-pressed={groupBy === v} onClick={() => onGroupBy(v)}>{l}</button>
+              ))}
+            </div>
+          )}
+          <button onClick={() => setAsTable(!asTable)} aria-pressed={asTable}>{asTable ? 'Show Diagram' : 'Show as Table'}</button>
+        </div>
+      </div>
+
+      {asTable ? (
+        <FlowTable flow={flow} scale={scale} />
+      ) : (
+        <div ref={wrap} className="flow-canvas" onMouseLeave={() => setHover(null)}>
+          {layout && (
+            <svg
+              width={width}
+              height={layout.height}
+              role="img"
+              aria-label={summary}
+              className={`${hover ? 'is-hovering' : ''} ${layout.narrow ? 'narrow' : ''}`}
+            >
+              <g className="links">
+                {layout.links.map((l) => {
+                  const id = `${l.source.id}>${l.target.id}`;
+                  return (
+                    <path
+                      key={id}
+                      d={sankeyLinkHorizontal()(l)}
+                      className={`link ${l.kind} ${related?.has(id) ? 'on' : ''}`}
+                      strokeWidth={Math.max(1, l.width)}
+                      onMouseMove={(e) => showTip(e, id, `${l.source.label} → ${l.target.label}\n${fmt(l.value)} · ${pct(l.value, scale)} of money out`)}
+                    />
+                  );
+                })}
+              </g>
+              <g className="nodes">
+                {layout.nodes.map((n) => {
+                  const interactive = onDrill && (n.kind === 'detail' || (n.kind === 'target' && n.items.length > 0));
+                  const labelLeft = n.kind === 'source' || (n.kind === 'target' && layout.columns === 4 && n.id !== flow.focus);
+                  const labelRight = !labelLeft && n.kind !== 'account';
+                  const x = labelLeft ? n.x0 - 8 : n.x1 + 8;
+                  const cy = (n.y0 + n.y1) / 2;
+                  const twoLines = n.y1 - n.y0 > 2 || !layout.narrow;
+                  const chars = labelLeft ? layout.leftChars : layout.rightChars;
+                  const share = shareOf(n);
+                  return (
+                    <g
+                      key={n.id}
+                      className={`node ${n.kind} ${n.muted ? 'muted' : ''} ${interactive ? 'interactive' : ''} ${related?.has(n.id) ? 'on' : ''} ${flow.focus === n.id ? 'open' : ''}`}
+                      tabIndex={interactive ? 0 : -1}
+                      role={interactive ? 'button' : undefined}
+                      aria-label={interactive ? tipFor(n).replace(/\n/g, '. ') : undefined}
+                      aria-expanded={interactive && n.kind === 'target' ? flow.focus === n.id : undefined}
+                      onClick={() => activate(n)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          activate(n);
+                        }
+                      }}
+                      onFocus={() => focusTip(n)}
+                      onBlur={() => setHover(null)}
+                      onMouseMove={(e) => showTip(e, n.id, tipFor(n))}
+                    >
+                      <rect x={n.x0} y={n.y0} width={n.x1 - n.x0} height={Math.max(2, n.y1 - n.y0)} rx="3" />
+                      {/* larger invisible hit area */}
+                      <rect className="hit" x={n.x0 - 6} y={n.y0 - 4} width={n.x1 - n.x0 + 12} height={Math.max(2, n.y1 - n.y0) + 8} />
+                      {n.kind === 'account' ? (
+                        <text x={(n.x0 + n.x1) / 2} y={n.y0 - 2} dy="-0.35em" textAnchor="middle" className="label strong">
+                          {layout.narrow ? 'Account' : 'Your account'}
+                        </text>
+                      ) : (
+                        (labelLeft || labelRight) && (
+                          <text x={x} y={cy} textAnchor={labelLeft ? 'end' : 'start'} className="label">
+                            <tspan x={x} dy={twoLines ? '-0.25em' : '0.35em'} className="name">{clip(n.label, chars)}</tspan>
+                            {twoLines && (
+                              <tspan x={x} dy="1.2em" className="value">
+                                {layout.narrow ? compactFmt.format(n.value) : fmt(n.value)} · {share}
+                              </tspan>
+                            )}
+                          </text>
+                        )
+                      )}
+                    </g>
+                  );
+                })}
+              </g>
+            </svg>
+          )}
+          {!flow.links.length && <p className="muted">No money moved in this period.</p>}
+          {hover && (
+            <div className="flow-tip" role="tooltip" style={{ left: hover.x, top: hover.y }} data-flip={hover.flip || hover.x > width * 0.6}>
+              {hover.text.split('\n').map((line, i) => (
+                <div key={i} className={i === 0 ? 'tip-title' : i === 1 ? 'tip-value' : 'tip-note'}>{line}</div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      {flow.focus && !asTable && (
+        <p className="flow-focus" aria-live="polite">
+          Showing shops & people for <strong>{flow.nodes.find((n) => n.id === flow.focus).label}</strong>.{' '}
+          <button className="link" onClick={() => setFocus(null)}>Close</button>
+        </p>
+      )}
+    </section>
+  );
+}
+
+function FlowTable({ flow, scale }) {
+  const label = (id) => flow.nodes.find((n) => n.id === id)?.label;
+  return (
+    <div className="table-wrap">
+      <table>
+        <caption className="sr-only">Money flow, from each source to each destination</caption>
+        <thead>
+          <tr>
+            <th scope="col">From</th>
+            <th scope="col">To</th>
+            <th scope="col" className="num">Amount</th>
+            <th scope="col" className="num">Share of Money Out</th>
+          </tr>
+        </thead>
+        <tbody>
+          {flow.links.map((l) => (
+            <tr key={`${l.source}>${l.target}`}>
+              <td>{label(l.source)}</td>
+              <td>{label(l.target)}</td>
+              <td className="num">{fmt(l.value)}</td>
+              <td className="num muted">{pct(l.value, scale)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}

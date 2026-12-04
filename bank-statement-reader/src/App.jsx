@@ -12,6 +12,7 @@ import {
 } from './parser.js';
 import { CATEGORIES, CHANNELS, DEFAULT_NOT_SPENDING, categorize } from './categorize.js';
 import Spending, { monthKey } from './Spending.jsx';
+import MoneyFlow from './MoneyFlow.jsx';
 import { DEFAULT_PASSWORD, WrongPasswordError, decryptOoxml, detectEncryption } from './decrypt.js';
 
 const moneyFmt = new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -46,6 +47,23 @@ export default function App() {
   const [locked, setLocked] = useState(null); // { file, bytes } waiting for a password
   const [busy, setBusy] = useState(false);
   const [prefs, setPrefs] = useState(loadPrefs);
+  const [preview, setPreview] = useState(null); // sample statement shown on the start page
+  useEffect(() => {
+    let cancelled = false;
+    fetch('./sample-statement.xlsx')
+      .then((res) => res.arrayBuffer())
+      .then((buf) => {
+        const wb = readWorkbook(buf);
+        const r = sheetToRows(wb.Sheets[wb.SheetNames[0]]);
+        const det = autoDetect(r);
+        const tx = buildTransactions(r, { ...det, fallbackYear: new Date().getFullYear() });
+        if (!cancelled) setPreview(categorize(tx, { ownerName: detectAccountName(r, det.headerRow) }));
+      })
+      .catch(() => {}); // the preview is optional
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   useEffect(() => localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)), [prefs]);
 
   function loadSheet(wb, name) {
@@ -77,7 +95,7 @@ export default function App() {
       const encryption = detectEncryption(bytes);
       if (encryption === 'legacy') {
         setError(
-          `"${file.name}" is a password-protected Excel 97–2003 (.xls) file, which this app can't decrypt. ` +
+          `"${file.name}" is a password-protected Excel 97–2003 (.xls) file, which this app can’t decrypt. ` +
             'Open it in Excel, then save it as .xlsx (with or without a password) and try again.',
         );
         return;
@@ -95,7 +113,7 @@ export default function App() {
       showWorkbook(readWorkbook(bytes), file.name);
     } catch (e) {
       console.error(e);
-      setError(`Could not read "${file.name}". Is it an Excel (.xlsx, .xls) or CSV file?`);
+      setError(`Couldn’t read “${file.name}”. Choose the Excel (.xlsx, .xls) or CSV file you downloaded from your bank.`);
     }
   }
 
@@ -106,7 +124,7 @@ export default function App() {
       showWorkbook(readWorkbook(plain), locked.file.name);
       return null;
     } catch (e) {
-      if (e instanceof WrongPasswordError) return 'Wrong password. Passwords are case-sensitive.';
+      if (e instanceof WrongPasswordError) return 'Wrong password. Check the email from your bank for the password format; passwords are case-sensitive.';
       console.error(e);
       return `Could not decrypt "${locked.file.name}": ${e.message}`;
     } finally {
@@ -138,17 +156,18 @@ export default function App() {
 
   return (
     <div className="app">
+      <a className="skip-link" href="#main">Skip to Content</a>
       <header className="topbar">
         <h1>Bank Statement Reader</h1>
         {workbook && (
           <div className="file-info">
             <span title={fileName}>{fileName}</span>
-            <button className="link" onClick={reset}>Open another file</button>
+            <button className="link" onClick={reset}>Open Another File</button>
           </div>
         )}
       </header>
 
-      <main>
+      <main id="main">
         {locked ? (
           <PasswordPrompt
             fileName={locked.file.name}
@@ -158,8 +177,23 @@ export default function App() {
           />
         ) : !workbook ? (
           <>
+            <div className="hero">
+              <h2>See Where Every Rupiah Goes</h2>
+              <p>
+                Open your bank statement and follow your money from salary to the shops you
+                paid, including QRIS, e-wallet and virtual account payments.
+              </p>
+            </div>
             <FileDrop onFile={openFile} onSample={openSample} />
             {error && <p className="error" role="alert">{error}</p>}
+            {preview && (
+              <MoneyFlow
+                transactions={preview}
+                notSpending={DEFAULT_NOT_SPENDING}
+                groupBy="category"
+                title="What You’ll See"
+              />
+            )}
           </>
         ) : (
           <>
@@ -211,22 +245,23 @@ function FileDrop({ onFile, onSample }) {
         if (e.dataTransfer.files[0]) onFile(e.dataTransfer.files[0]);
       }}
     >
-      <h2>Open a bank statement</h2>
+      <h2>Open a Bank Statement</h2>
       <p>
         Drop an Excel or CSV export from your bank here (.xlsx, .xls or .csv).
         <br />
         Password-protected .xlsx files are supported.
       </p>
       <div className="drop-actions">
-        <button className="primary" onClick={() => input.current.click()}>Choose file</button>
-        <button onClick={() => onSample('sample-statement.xlsx')}>Try a sample statement</button>
+        <button className="primary" onClick={() => input.current.click()}>Choose File</button>
+        <button onClick={() => onSample('sample-statement.xlsx')}>Try a Sample Statement</button>
         <button onClick={() => onSample('sample-statement-encrypted.xlsx')}>
-          Try an encrypted sample (password: rahasia123)
+          Try an Encrypted Sample (password: rahasia123)
         </button>
       </div>
       <input
         ref={input}
         type="file"
+        name="statement"
         accept=".xlsx,.xls,.xlsm,.csv,.ods"
         hidden
         onChange={(e) => {
@@ -242,28 +277,37 @@ function PasswordPrompt({ fileName, busy, onSubmit, onCancel }) {
   const [password, setPassword] = useState('');
   const [show, setShow] = useState(false);
   const [error, setError] = useState('');
+  const field = useRef(null);
+  // Focus the field for mouse users only; on phones it would pop the keyboard over the page.
+  const autoFocus = typeof window !== 'undefined' && window.matchMedia?.('(pointer: fine)').matches;
   return (
     <form
       className="panel unlock"
       onSubmit={async (e) => {
         e.preventDefault();
         setError('');
-        const err = await onSubmit(password);
-        if (err) setError(err);
+        const err = password ? await onSubmit(password) : 'Enter the password to open this file.';
+        if (err) {
+          setError(err);
+          field.current?.focus();
+        }
       }}
     >
-      <h2>This file is password-protected</h2>
+      <h2>This File Is Password-Protected</h2>
       <p className="muted">
         Enter the password for <strong>{fileName}</strong>. Your bank usually says what it
-        is in the email the statement came with. It's used only in this browser tab.
+        is in the email the statement came with. It’s used only in this browser tab.
       </p>
       <label htmlFor="pw">Password</label>
       <div className="pw-row">
         <input
           id="pw"
+          ref={field}
+          name="password"
           type={show ? 'text' : 'password'}
-          autoFocus
+          autoFocus={autoFocus}
           autoComplete="off"
+          spellCheck={false}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           aria-invalid={!!error}
@@ -275,10 +319,10 @@ function PasswordPrompt({ fileName, busy, onSubmit, onCancel }) {
       </div>
       {error && <p id="pw-error" className="error left" role="alert">{error}</p>}
       <div className="unlock-actions">
-        <button type="submit" className="primary" disabled={busy || !password}>
+        <button type="submit" className="primary" disabled={busy}>
           {busy ? 'Unlocking…' : 'Unlock'}
         </button>
-        <button type="button" onClick={onCancel}>Choose a different file</button>
+        <button type="button" onClick={onCancel}>Choose a Different File</button>
       </div>
     </form>
   );
@@ -311,7 +355,7 @@ function Settings({ workbook, sheetName, onSheet, rows, settings, onChange, foun
           )}
         </div>
         <button onClick={() => setOpen(!open)} aria-expanded={open}>
-          {open ? 'Hide column settings' : 'Adjust columns'}
+          {open ? 'Hide Column Settings' : 'Adjust Columns'}
         </button>
       </div>
 
@@ -322,6 +366,7 @@ function Settings({ workbook, sheetName, onSheet, rows, settings, onChange, foun
               Header row
               <input
                 type="number"
+                name="headerRow"
                 min={1}
                 max={rows.length}
                 value={settings.headerRow + 1}
@@ -356,6 +401,7 @@ function Settings({ workbook, sheetName, onSheet, rows, settings, onChange, foun
               Year for dates without one
               <input
                 type="number"
+                name="fallbackYear"
                 value={settings.fallbackYear}
                 onChange={(e) => set({ fallbackYear: +e.target.value })}
               />
@@ -478,7 +524,7 @@ function Results({ transactions, fileName, prefs, onPrefs, detectedOwner }) {
 
       {tab === 'transactions' && summary.months.length > 0 && (
         <section className="panel">
-          <h2>By month</h2>
+          <h2>By Month</h2>
           <div className="table-wrap">
             <table className="months">
               <thead>
@@ -525,7 +571,8 @@ function Results({ transactions, fileName, prefs, onPrefs, detectedOwner }) {
         <div className="toolbar">
           <input
             type="search"
-            placeholder="Search descriptions"
+            name="q"
+            placeholder="Search descriptions…"
             aria-label="Search descriptions"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
