@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { sankey, sankeyLinkHorizontal } from 'd3-sankey';
 import { buildFlow } from './flow.js';
+import { CHANNELS } from './categorize.js';
 
 const moneyFmt = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
+const dayFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
+const monthFmt = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' });
 const compactFmt = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
 const fmt = (n) => moneyFmt.format(Math.round(n));
 const pct = (n, total) => (total ? `${Math.round((n / total) * 100)}%` : '');
@@ -47,6 +50,7 @@ export default function MoneyFlow({ transactions, notSpending, groupBy, onGroupB
   const [focus, setFocus] = useState(null);
   const [hover, setHover] = useState(null); // { id, x, y, text }
   const [asTable, setAsTable] = useState(false);
+  const [selected, setSelected] = useState(null); // node whose payments are listed under the chart
 
   // Measure in an effect, never during render.
   useEffect(() => {
@@ -56,7 +60,10 @@ export default function MoneyFlow({ transactions, notSpending, groupBy, onGroupB
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  useEffect(() => setFocus(null), [groupBy, transactions]);
+  useEffect(() => {
+    setFocus(null);
+    setSelected(null);
+  }, [groupBy, transactions]);
 
   const flow = useMemo(
     () => buildFlow(transactions, { notSpending, groupBy, focus }),
@@ -116,14 +123,33 @@ export default function MoneyFlow({ transactions, notSpending, groupBy, onGroupB
 
   const activate = (node) => {
     if (!onDrill) return;
-    if (node.kind === 'source' && node.groupKey) onDrill({ category: node.groupKey, direction: 'in' });
-    if (node.kind === 'target' && node.items.length) setFocus(focus === node.id ? null : node.id);
-    if (node.kind === 'detail') {
-      if (node.merchantKey) onDrill({ merchant: node.merchantKey });
-      else {
-        const parent = flow.nodes.find((n) => n.id === flow.focus);
-        onDrill(groupBy === 'channel' ? { channel: parent.groupKey } : { category: parent.groupKey });
-      }
+    if (node.kind === 'target' && node.items.length) {
+      setFocus(focus === node.id ? null : node.id);
+      setSelected(null);
+    }
+    // Shops, people and income types list their payments right under the chart.
+    if (node.kind === 'detail' || (node.kind === 'source' && node.groupKey)) {
+      const parent = flow.nodes.find((n) => n.id === flow.focus);
+      setSelected(
+        selected?.id === node.id
+          ? null
+          : {
+              id: node.id,
+              label: node.label,
+              items: node.items,
+              direction: node.kind === 'source' ? 'in' : 'out',
+              // what "Open in Transactions" filters on
+              filter:
+                node.kind === 'source'
+                  ? { category: node.groupKey, direction: 'in' }
+                  : node.merchantKey
+                    ? { merchant: node.merchantKey }
+                    : groupBy === 'channel'
+                      ? { channel: parent.groupKey }
+                      : { category: parent.groupKey },
+              context: node.kind === 'detail' ? parent?.label : null,
+            },
+      );
     }
   };
 
@@ -146,7 +172,7 @@ export default function MoneyFlow({ transactions, notSpending, groupBy, onGroupB
       onDrill && node.kind === 'target' && node.items.length
         ? `\n${flow.focus === node.id ? 'Click to close' : 'Click to see shops & people'}`
         : onDrill && (node.kind === 'detail' || (node.kind === 'source' && node.groupKey))
-          ? '\nClick to see transactions'
+          ? `\n${selected?.id === node.id ? 'Click to hide payments' : 'Click to list every payment'}`
           : '';
     return `${node.label}\n${fmt(node.value)} · ${share}${extra}${hint}`;
   };
@@ -166,7 +192,7 @@ export default function MoneyFlow({ transactions, notSpending, groupBy, onGroupB
           <h2 id="flow-title">{title}</h2>
           <p className="hint">
             {onDrill
-              ? 'Click a box on the right to follow the money to shops and people, or on the left to see that income.'
+              ? 'Click a box on the right to follow the money to shops and people, then a shop to list every payment. Boxes on the left list that income.'
               : 'Example with a fictional statement.'}
           </p>
         </div>
@@ -222,11 +248,11 @@ export default function MoneyFlow({ transactions, notSpending, groupBy, onGroupB
                   return (
                     <g
                       key={n.id}
-                      className={`node ${n.kind} ${n.muted ? 'muted' : ''} ${interactive ? 'interactive' : ''} ${related?.has(n.id) ? 'on' : ''} ${flow.focus === n.id ? 'open' : ''}`}
+                      className={`node ${n.kind} ${n.muted ? 'muted' : ''} ${interactive ? 'interactive' : ''} ${related?.has(n.id) ? 'on' : ''} ${flow.focus === n.id || selected?.id === n.id ? 'open' : ''}`}
                       tabIndex={interactive ? 0 : -1}
                       role={interactive ? 'button' : undefined}
                       aria-label={interactive ? tipFor(n).replace(/\n/g, '. ') : undefined}
-                      aria-expanded={interactive && n.kind === 'target' ? flow.focus === n.id : undefined}
+                      aria-expanded={interactive ? (n.kind === 'target' ? flow.focus === n.id : selected?.id === n.id) : undefined}
                       onClick={() => activate(n)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') {
@@ -276,9 +302,108 @@ export default function MoneyFlow({ transactions, notSpending, groupBy, onGroupB
       {flow.focus && !asTable && (
         <p className="flow-focus" aria-live="polite">
           Showing shops & people for <strong>{flow.nodes.find((n) => n.id === flow.focus).label}</strong>.{' '}
-          <button className="link" onClick={() => setFocus(null)}>Close</button>
+          <button
+            className="link"
+            onClick={() => {
+              setFocus(null);
+              setSelected(null);
+            }}
+          >
+            Close
+          </button>
         </p>
       )}
+      {selected && (
+        <Payments
+          selection={selected}
+          onClose={() => setSelected(null)}
+          onOpenAll={() => onDrill(selected.filter)}
+        />
+      )}
+    </section>
+  );
+}
+
+/** Every payment behind one box, by date, with a subtotal per month. */
+function Payments({ selection, onClose, onOpenAll }) {
+  const [newestFirst, setNewestFirst] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    ref.current?.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
+  }, [selection.id]);
+
+  const sorted = [...selection.items].sort((a, b) => (a.date - b.date || a.id - b.id) * (newestFirst ? -1 : 1));
+  const total = sorted.reduce((s, t) => s + Math.abs(t.amount), 0);
+  const months = [];
+  for (const t of sorted) {
+    const key = `${t.date.getFullYear()}-${t.date.getMonth()}`;
+    if (months.at(-1)?.key !== key) months.push({ key, date: t.date, items: [], total: 0 });
+    months.at(-1).items.push(t);
+    months.at(-1).total += Math.abs(t.amount);
+  }
+  const multiPayee = new Set(sorted.map((t) => t.merchantKey)).size > 1;
+
+  return (
+    <section className="payments" ref={ref} aria-labelledby="payments-title">
+      <div className="payments-head">
+        <div>
+          <h3 id="payments-title">
+            {selection.label}
+            {selection.context && <span className="muted"> in {selection.context}</span>}
+          </h3>
+          <p className="muted" aria-live="polite">
+            {sorted.length} {sorted.length === 1 ? 'payment' : 'payments'} · {selection.direction === 'in' ? 'received' : 'paid'}{' '}
+            <strong className="num">{fmt(total)}</strong>
+          </p>
+        </div>
+        <div className="flow-controls">
+          <button onClick={() => setNewestFirst(!newestFirst)} aria-pressed={newestFirst}>
+            {newestFirst ? 'Newest First' : 'Oldest First'}
+          </button>
+          <button onClick={onOpenAll}>Open in Transactions</button>
+          <button onClick={onClose} aria-label={`Close payments for ${selection.label}`}>Close</button>
+        </div>
+      </div>
+      <div className="table-wrap payments-list">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Date</th>
+              <th scope="col">{multiPayee ? 'Paid to / from' : 'Description'}</th>
+              <th scope="col">Method</th>
+              <th scope="col" className="num">Amount</th>
+            </tr>
+          </thead>
+          {months.map((m) => (
+            <tbody key={m.key}>
+              <tr className="month-row">
+                <th scope="rowgroup" colSpan={3}>{monthFmt.format(m.date)} · {m.items.length}×</th>
+                <td className="num">{fmt(m.total)}</td>
+              </tr>
+              {m.items.map((t) => (
+                <tr key={t.id}>
+                  <td className="nowrap">{dayFmt.format(t.date)}</td>
+                  <td>
+                    {multiPayee && <span className="strong">{t.merchant}</span>}
+                    <span className={multiPayee ? 'sub' : ''} title={t.description}>
+                      {multiPayee ? t.lines?.slice(2).join(' ') || '' : t.description}
+                    </span>
+                  </td>
+                  <td className="muted nowrap">{CHANNELS[t.channel]}</td>
+                  <td className={`num ${t.amount > 0 ? 'in' : 'out'}`}>{fmt(Math.abs(t.amount))}</td>
+                </tr>
+              ))}
+            </tbody>
+          ))}
+          <tfoot>
+            <tr>
+              <th scope="row" colSpan={3}>Total</th>
+              <td className="num">{fmt(total)}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
     </section>
   );
 }

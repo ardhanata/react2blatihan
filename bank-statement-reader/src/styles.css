@@ -327,3 +327,20 @@ table.tx .sub { display: block; font-size: 0.75rem; color: var(--muted); }
 .chip-button { border-radius: 999px; padding: 4px 12px; min-height: 32px; font-size: 0.85rem; background: var(--accent-soft); border-color: transparent; }
 .chip-button:hover { border-color: var(--accent); }
 .chip-button strong { font-variant-numeric: tabular-nums; margin-left: 4px; }
+
+/* Payments behind a box in the money flow */
+.payments { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 14px; scroll-margin-top: 16px; }
+.payments-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.payments h3 { margin: 0 0 2px; font-size: 1rem; overflow-wrap: anywhere; }
+.payments-head p { margin: 0; font-size: 0.88rem; }
+.payments-list { max-height: 420px; }
+.payments table td { vertical-align: top; }
+.payments .month-row th, .payments .month-row td { background: #f4f6f2; font-size: 0.8rem; color: var(--muted); position: sticky; top: 33px; }
+.payments .strong { display: block; font-weight: 500; }
+.payments .sub { display: block; font-size: 0.78rem; color: var(--muted); }
+.payments tfoot th, .payments tfoot td { font-weight: 600; border-top: 2px solid var(--line); text-align: left; }
+.payments tfoot td { text-align: right; }
+@media (max-width: 640px) {
+  .payments table th:nth-child(3), .payments table td:nth-child(3) { display: none; }
+  .payments .month-row th { display: table-cell; }
+}

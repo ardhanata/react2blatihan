@@ -451,6 +451,7 @@ function Results({ transactions, fileName, prefs, onPrefs, detectedOwner }) {
     setMonth(filter.month || 'all');
     setCategory(filter.category || 'all');
     setDrill(filter.channel ? { channel: filter.channel } : filter.merchant ? { merchant: filter.merchant } : null);
+    setSort({ key: 'date', dir: 1 }); // a drill-down always reads oldest to newest
     setTab('transactions');
     window.scrollTo({ top: 0 });
   }
