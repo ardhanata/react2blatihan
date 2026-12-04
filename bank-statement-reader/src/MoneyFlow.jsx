@@ -12,7 +12,7 @@ const pct = (n, total) => (total ? `${Math.round((n / total) * 100)}%` : '');
 const clip = (s, max) => (s.length > max ? `${s.slice(0, Math.max(max - 1, 1))}…` : s);
 
 const NODE_WIDTH = 12;
-const ROW = 46; // vertical room per node in the busiest column
+const ROW = 48; // vertical room per node in the busiest column (sizes in this file follow the 4px grid)
 const column = (n) => (n.kind === 'source' ? 0 : n.kind === 'account' ? 1 : n.kind === 'target' ? 2 : 3);
 
 /** Pushes nodes in each column apart so their two-line labels never overlap. */
@@ -94,7 +94,7 @@ export default function MoneyFlow({ transactions, notSpending, groupBy, onGroupB
     const gen = sankey()
       .nodeId((n) => n.id)
       .nodeWidth(NODE_WIDTH)
-      .nodePadding(narrow ? 14 : 18)
+      .nodePadding(narrow ? 16 : 20)
       .nodeAlign(colOf)
       .nodeSort(null)
       .extent([
@@ -106,7 +106,7 @@ export default function MoneyFlow({ transactions, notSpending, groupBy, onGroupB
       links: flow.links.filter((l) => ids.has(l.source) && ids.has(l.target)).map((l) => ({ ...l })),
     });
     const bottom = spreadLabels(graph.nodes, minGap);
-    const charWidth = narrow ? 5.9 : 7.2;
+    const charWidth = narrow ? 6.4 : 7; // average glyph width of the 12px labels
     let leftChars = Math.floor((left - 10) / charWidth);
     if (inside) {
       // Move the account right so the income labels have room between it and the left edge.
@@ -275,9 +275,9 @@ export default function MoneyFlow({ transactions, notSpending, groupBy, onGroupB
                   const share = shareOf(n);
                   // The tap area covers the box and its label, at least a finger tall.
                   const labelW = n.kind === 'account' ? 0 : Math.min(chars, Math.max(n.label.length, 12)) * layout.charWidth + 8;
-                  const hitX = labelLeft ? n.x0 - labelW - 8 : n.x0 - 6;
-                  const hitW = n.x1 - n.x0 + 12 + labelW;
-                  const hitH = Math.max(n.y1 - n.y0 + 8, layout.minGap - 2);
+                  const hitX = labelLeft ? n.x0 - labelW - 8 : n.x0 - 8;
+                  const hitW = n.x1 - n.x0 + 16 + labelW;
+                  const hitH = Math.max(n.y1 - n.y0 + 8, layout.minGap - 4);
                   return (
                     <g
                       key={n.id}

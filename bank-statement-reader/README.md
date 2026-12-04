@@ -46,6 +46,21 @@ category picker full width, and form fields use 16px text so iOS doesn't zoom in
 and draws the SVG. It has a table view, keyboard access to every clickable box, and
 tooltips on hover and focus.
 
+## Design grid
+
+All spacing, sizes and radii follow a 4px grid. The tokens live at the top of
+`src/styles.css`:
+
+- **Spacing:** `--s1`…`--s14` (4–56px).
+- **Radius:** `--radius-sm` 4px, `--radius` 8px, `--radius-lg` 12px.
+- **Controls:** 36px tall (`--control`), 44px on phones.
+- **Type:** 12/14/16/20/24/32px. Line heights snap to the grid with
+  `round(nearest, 1.5em, 4px)`, so 14px text sits on a 20px line.
+- **Exempt:** hairlines (1–3px borders, outlines, strokes) and pill radii (999px).
+
+`npm test` also runs `scripts/check-grid.mjs`, which fails on any other size off the
+grid. The diagram's own sizes (row height, node gaps, tap areas) use the same steps.
+
 ## Tracking spending
 
 The **Spending** tab sorts every payment by what it was for:
