@@ -1,0 +1,427 @@
+import { useMemo, useRef, useState } from 'react';
+import {
+  ROLES,
+  ROLE_LABELS,
+  autoDetect,
+  buildTransactions,
+  readWorkbook,
+  sheetToRows,
+  summarize,
+  toCsv,
+} from './parser.js';
+
+const moneyFmt = new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const dateFmt = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+const monthFmt = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'long' });
+const fmtMoney = (n) => moneyFmt.format(n);
+const colName = (i) => {
+  let s = '';
+  for (let n = i + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s;
+  return s;
+};
+const cellText = (v) => (v instanceof Date ? dateFmt.format(v) : String(v ?? ''));
+
+export default function App() {
+  const [fileName, setFileName] = useState('');
+  const [workbook, setWorkbook] = useState(null);
+  const [sheetName, setSheetName] = useState('');
+  const [rows, setRows] = useState([]);
+  const [settings, setSettings] = useState(null);
+  const [error, setError] = useState('');
+
+  function loadSheet(wb, name) {
+    const r = sheetToRows(wb.Sheets[name]);
+    setSheetName(name);
+    setRows(r);
+    setSettings({ ...autoDetect(r), fallbackYear: new Date().getFullYear() });
+  }
+
+  async function openFile(file) {
+    setError('');
+    try {
+      const wb = readWorkbook(await file.arrayBuffer());
+      // Prefer the first sheet that actually has data.
+      const name = wb.SheetNames.find((n) => sheetToRows(wb.Sheets[n]).length > 1) || wb.SheetNames[0];
+      setWorkbook(wb);
+      setFileName(file.name);
+      loadSheet(wb, name);
+    } catch (e) {
+      console.error(e);
+      setError(`Could not read "${file.name}". Is it an Excel (.xlsx, .xls) or CSV file?`);
+    }
+  }
+
+  async function openSample() {
+    const res = await fetch('./sample-statement.xlsx');
+    const blob = await res.blob();
+    openFile(new File([blob], 'sample-statement.xlsx'));
+  }
+
+  function reset() {
+    setWorkbook(null);
+    setRows([]);
+    setSettings(null);
+    setFileName('');
+  }
+
+  const transactions = useMemo(
+    () => (settings ? buildTransactions(rows, settings) : []),
+    [rows, settings],
+  );
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <h1>Bank Statement Reader</h1>
+        {workbook && (
+          <div className="file-info">
+            <span title={fileName}>{fileName}</span>
+            <button className="link" onClick={reset}>Open another file</button>
+          </div>
+        )}
+      </header>
+
+      <main>
+        {!workbook ? (
+          <>
+            <FileDrop onFile={openFile} onSample={openSample} />
+            {error && <p className="error" role="alert">{error}</p>}
+          </>
+        ) : (
+          <>
+            <Settings
+              workbook={workbook}
+              sheetName={sheetName}
+              onSheet={(n) => loadSheet(workbook, n)}
+              rows={rows}
+              settings={settings}
+              onChange={setSettings}
+              found={transactions.length}
+            />
+            {transactions.length === 0 ? (
+              <p className="empty">
+                No transactions found with these settings. Check the header row and that
+                the date and amount columns are mapped.
+              </p>
+            ) : (
+              <Results transactions={transactions} fileName={fileName} />
+            )}
+          </>
+        )}
+      </main>
+      <footer>Files are read in your browser and never uploaded anywhere.</footer>
+    </div>
+  );
+}
+
+function FileDrop({ onFile, onSample }) {
+  const [over, setOver] = useState(false);
+  const input = useRef(null);
+  return (
+    <section
+      className={`drop ${over ? 'over' : ''}`}
+      onDragOver={(e) => {
+        e.preventDefault();
+        setOver(true);
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setOver(false);
+        if (e.dataTransfer.files[0]) onFile(e.dataTransfer.files[0]);
+      }}
+    >
+      <h2>Open a bank statement</h2>
+      <p>Drop an Excel or CSV export from your bank here (.xlsx, .xls or .csv).</p>
+      <div className="drop-actions">
+        <button className="primary" onClick={() => input.current.click()}>Choose file</button>
+        <button onClick={onSample}>Try a sample statement</button>
+      </div>
+      <input
+        ref={input}
+        type="file"
+        accept=".xlsx,.xls,.xlsm,.csv,.ods"
+        hidden
+        onChange={(e) => {
+          if (e.target.files[0]) onFile(e.target.files[0]);
+          e.target.value = '';
+        }}
+      />
+    </section>
+  );
+}
+
+function Settings({ workbook, sheetName, onSheet, rows, settings, onChange, found }) {
+  const [open, setOpen] = useState(false);
+  const header = rows[settings.headerRow] || [];
+  const width = rows.reduce((m, r) => Math.max(m, r.length), 0);
+  const columns = Array.from({ length: width }, (_, i) => ({
+    index: i,
+    label: `${colName(i)}${header[i] !== '' && header[i] != null ? ` – ${cellText(header[i])}` : ''}`,
+  }));
+  const set = (patch) => onChange({ ...settings, ...patch });
+  const setRole = (role, col) => set({ mapping: { ...settings.mapping, [role]: col } });
+  const previewStart = Math.max(0, settings.headerRow - 2);
+  const preview = rows.slice(previewStart, previewStart + 10);
+
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <div>
+          <strong>{found}</strong> transactions read from{' '}
+          {workbook.SheetNames.length > 1 ? (
+            <select aria-label="Sheet" value={sheetName} onChange={(e) => onSheet(e.target.value)}>
+              {workbook.SheetNames.map((n) => <option key={n}>{n}</option>)}
+            </select>
+          ) : (
+            <span>sheet “{sheetName}”</span>
+          )}
+        </div>
+        <button onClick={() => setOpen(!open)} aria-expanded={open}>
+          {open ? 'Hide column settings' : 'Adjust columns'}
+        </button>
+      </div>
+
+      {open && (
+        <div className="settings">
+          <div className="grid">
+            <label>
+              Header row
+              <input
+                type="number"
+                min={1}
+                max={rows.length}
+                value={settings.headerRow + 1}
+                onChange={(e) => set({ headerRow: Math.max(0, Math.min(rows.length - 1, +e.target.value - 1)) })}
+              />
+            </label>
+            {ROLES.map((role) => (
+              <label key={role}>
+                {ROLE_LABELS[role]}
+                <select value={settings.mapping[role]} onChange={(e) => setRole(role, +e.target.value)}>
+                  <option value={-1}>— none —</option>
+                  {columns.map((c) => <option key={c.index} value={c.index}>{c.label}</option>)}
+                </select>
+              </label>
+            ))}
+            <label>
+              Number format
+              <select value={settings.decimal} onChange={(e) => set({ decimal: e.target.value })}>
+                <option value=",">1.234.567,89</option>
+                <option value=".">1,234,567.89</option>
+                <option value="auto">Guess per cell</option>
+              </select>
+            </label>
+            <label>
+              Date format
+              <select value={settings.dateOrder} onChange={(e) => set({ dateOrder: e.target.value })}>
+                <option value="dmy">Day/Month/Year</option>
+                <option value="mdy">Month/Day/Year</option>
+              </select>
+            </label>
+            <label>
+              Year for dates without one
+              <input
+                type="number"
+                value={settings.fallbackYear}
+                onChange={(e) => set({ fallbackYear: +e.target.value })}
+              />
+            </label>
+          </div>
+          <p className="hint">
+            Use either Debit + Credit columns, or a single Amount column. With a single
+            column, money out is taken from a minus sign, a DB/CR suffix, or the DB/CR
+            indicator column.
+          </p>
+          <div className="table-wrap">
+            <table className="raw">
+              <thead>
+                <tr>
+                  <th>Row</th>
+                  {columns.map((c) => <th key={c.index}>{colName(c.index)}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {preview.map((r, i) => (
+                  <tr key={i} className={previewStart + i === settings.headerRow ? 'is-header' : ''}>
+                    <td>{previewStart + i + 1}</td>
+                    {columns.map((c) => <td key={c.index}>{cellText(r[c.index])}</td>)}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Results({ transactions, fileName }) {
+  const [query, setQuery] = useState('');
+  const [direction, setDirection] = useState('all');
+  const [month, setMonth] = useState('all');
+  const [sort, setSort] = useState({ key: 'date', dir: 1 });
+
+  const summary = useMemo(() => summarize(transactions), [transactions]);
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = transactions.filter((t) => {
+      if (direction === 'in' && t.amount <= 0) return false;
+      if (direction === 'out' && t.amount >= 0) return false;
+      if (month !== 'all') {
+        const key = `${t.date.getFullYear()}-${String(t.date.getMonth() + 1).padStart(2, '0')}`;
+        if (key !== month) return false;
+      }
+      return !q || t.description.toLowerCase().includes(q);
+    });
+    const val = (t) => (sort.key === 'date' ? t.date.getTime() : sort.key === 'amount' ? t.amount : t.description);
+    return [...list].sort((a, b) => {
+      const x = val(a);
+      const y = val(b);
+      return (x < y ? -1 : x > y ? 1 : a.id - b.id) * sort.dir;
+    });
+  }, [transactions, query, direction, month, sort]);
+
+  const visibleTotal = visible.reduce((s, t) => s + t.amount, 0);
+  const maxMonth = Math.max(...summary.months.map((m) => Math.max(m.moneyIn, m.moneyOut)), 1);
+
+  function download() {
+    const blob = new Blob([toCsv(visible)], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = fileName.replace(/\.[^.]+$/, '') + '-transactions.csv';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  const sortBy = (key) => setSort((s) => ({ key, dir: s.key === key ? -s.dir : key === 'amount' ? -1 : 1 }));
+  const arrow = (key) => (sort.key === key ? (sort.dir === 1 ? ' ▲' : ' ▼') : '');
+  const ariaSort = (key) => (sort.key === key ? (sort.dir === 1 ? 'ascending' : 'descending') : 'none');
+
+  return (
+    <>
+      <section className="stats">
+        <Stat label="Money in" value={fmtMoney(summary.moneyIn)} tone="in" />
+        <Stat label="Money out" value={fmtMoney(summary.moneyOut)} tone="out" />
+        <Stat label="Net" value={fmtMoney(summary.net)} tone={summary.net >= 0 ? 'in' : 'out'} />
+        <Stat
+          label="Period"
+          value={summary.from ? `${dateFmt.format(summary.from)} – ${dateFmt.format(summary.to)}` : '—'}
+          small
+        />
+        {summary.closingBalance !== null && <Stat label="Last balance" value={fmtMoney(summary.closingBalance)} />}
+      </section>
+
+      {summary.months.length > 0 && (
+        <section className="panel">
+          <h2>By month</h2>
+          <div className="table-wrap">
+            <table className="months">
+              <thead>
+                <tr>
+                  <th>Month</th>
+                  <th className="num">In</th>
+                  <th className="num">Out</th>
+                  <th className="num">Net</th>
+                  <th className="num">Count</th>
+                  <th className="bars-col" aria-hidden="true"></th>
+                </tr>
+              </thead>
+              <tbody>
+                {summary.months.map((m) => {
+                  const [y, mo] = m.key.split('-').map(Number);
+                  return (
+                    <tr key={m.key}>
+                      <td>
+                        <button className="link" onClick={() => setMonth(month === m.key ? 'all' : m.key)}>
+                          {monthFmt.format(new Date(y, mo - 1, 1))}
+                        </button>
+                      </td>
+                      <td className="num in">{fmtMoney(m.moneyIn)}</td>
+                      <td className="num out">{fmtMoney(m.moneyOut)}</td>
+                      <td className={`num ${m.moneyIn - m.moneyOut >= 0 ? 'in' : 'out'}`}>
+                        {fmtMoney(m.moneyIn - m.moneyOut)}
+                      </td>
+                      <td className="num">{m.count}</td>
+                      <td className="bars-col" aria-hidden="true">
+                        <div className="bar in" style={{ width: `${(m.moneyIn / maxMonth) * 100}%` }} />
+                        <div className="bar out" style={{ width: `${(m.moneyOut / maxMonth) * 100}%` }} />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      <section className="panel">
+        <div className="toolbar">
+          <input
+            type="search"
+            placeholder="Search descriptions"
+            aria-label="Search descriptions"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <div className="segmented" role="group" aria-label="Direction">
+            {[['all', 'All'], ['in', 'Money in'], ['out', 'Money out']].map(([v, l]) => (
+              <button key={v} aria-pressed={direction === v} onClick={() => setDirection(v)}>{l}</button>
+            ))}
+          </div>
+          <select aria-label="Month" value={month} onChange={(e) => setMonth(e.target.value)}>
+            <option value="all">All months</option>
+            {summary.months.map((m) => {
+              const [y, mo] = m.key.split('-').map(Number);
+              return <option key={m.key} value={m.key}>{monthFmt.format(new Date(y, mo - 1, 1))}</option>;
+            })}
+          </select>
+          <button onClick={download}>Download CSV</button>
+        </div>
+        <p className="count">
+          Showing {visible.length} of {transactions.length} · total {fmtMoney(visibleTotal)}
+        </p>
+        <div className="table-wrap tall">
+          <table className="tx">
+            <thead>
+              <tr>
+                <th aria-sort={ariaSort('date')}><button onClick={() => sortBy('date')}>Date{arrow('date')}</button></th>
+                <th aria-sort={ariaSort('description')}>
+                  <button onClick={() => sortBy('description')}>Description{arrow('description')}</button>
+                </th>
+                <th className="num" aria-sort={ariaSort('amount')}>
+                  <button onClick={() => sortBy('amount')}>Amount{arrow('amount')}</button>
+                </th>
+                <th className="num">Balance</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visible.map((t) => (
+                <tr key={t.id}>
+                  <td className="nowrap">{dateFmt.format(t.date)}</td>
+                  <td>{t.description || <span className="muted">(no description)</span>}</td>
+                  <td className={`num ${t.amount >= 0 ? 'in' : 'out'}`}>
+                    {t.amount > 0 ? '+' : ''}{fmtMoney(t.amount)}
+                  </td>
+                  <td className="num muted">{t.balance !== null ? fmtMoney(t.balance) : ''}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </>
+  );
+}
+
+function Stat({ label, value, tone, small }) {
+  return (
+    <div className={`stat ${tone || ''}`}>
+      <span className="stat-label">{label}</span>
+      <span className={`stat-value ${small ? 'small' : ''}`}>{value}</span>
+    </div>
+  );
+}
