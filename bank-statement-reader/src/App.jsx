@@ -1,14 +1,17 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ROLES,
   ROLE_LABELS,
   autoDetect,
   buildTransactions,
+  detectAccountName,
   readWorkbook,
   sheetToRows,
   summarize,
   toCsv,
 } from './parser.js';
+import { CATEGORIES, CHANNELS, DEFAULT_NOT_SPENDING, categorize } from './categorize.js';
+import Spending, { monthKey } from './Spending.jsx';
 import { DEFAULT_PASSWORD, WrongPasswordError, decryptOoxml, detectEncryption } from './decrypt.js';
 
 const moneyFmt = new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -22,6 +25,17 @@ const colName = (i) => {
 };
 const cellText = (v) => (v instanceof Date ? dateFmt.format(v) : String(v ?? ''));
 
+const PREFS_KEY = 'bank-statement-reader:prefs';
+function loadPrefs() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PREFS_KEY));
+    if (saved) return { notSpending: DEFAULT_NOT_SPENDING, overrides: {}, ...saved };
+  } catch {
+    // ignore unreadable settings
+  }
+  return { notSpending: DEFAULT_NOT_SPENDING, overrides: {}, ownerName: null };
+}
+
 export default function App() {
   const [fileName, setFileName] = useState('');
   const [workbook, setWorkbook] = useState(null);
@@ -31,12 +45,19 @@ export default function App() {
   const [error, setError] = useState('');
   const [locked, setLocked] = useState(null); // { file, bytes } waiting for a password
   const [busy, setBusy] = useState(false);
+  const [prefs, setPrefs] = useState(loadPrefs);
+  useEffect(() => localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)), [prefs]);
 
   function loadSheet(wb, name) {
     const r = sheetToRows(wb.Sheets[name]);
     setSheetName(name);
     setRows(r);
-    setSettings({ ...autoDetect(r), fallbackYear: new Date().getFullYear() });
+    const detected = autoDetect(r);
+    setSettings({
+      ...detected,
+      fallbackYear: new Date().getFullYear(),
+      ownerName: detectAccountName(r, detected.headerRow),
+    });
   }
 
   function showWorkbook(wb, name) {
@@ -106,9 +127,13 @@ export default function App() {
     setLocked(null);
   }
 
+  const ownerName = prefs.ownerName ?? settings?.ownerName ?? '';
   const transactions = useMemo(
-    () => (settings ? buildTransactions(rows, settings) : []),
-    [rows, settings],
+    () =>
+      settings
+        ? categorize(buildTransactions(rows, settings), { ownerName, overrides: prefs.overrides })
+        : [],
+    [rows, settings, ownerName, prefs.overrides],
   );
 
   return (
@@ -153,7 +178,13 @@ export default function App() {
                 the date and amount columns are mapped.
               </p>
             ) : (
-              <Results transactions={transactions} fileName={fileName} />
+              <Results
+                transactions={transactions}
+                fileName={fileName}
+                prefs={prefs}
+                onPrefs={setPrefs}
+                detectedOwner={settings.ownerName}
+              />
             )}
           </>
         )}
@@ -359,11 +390,24 @@ function Settings({ workbook, sheetName, onSheet, rows, settings, onChange, foun
   );
 }
 
-function Results({ transactions, fileName }) {
+function Results({ transactions, fileName, prefs, onPrefs, detectedOwner }) {
+  const [tab, setTab] = useState('spending');
   const [query, setQuery] = useState('');
   const [direction, setDirection] = useState('all');
   const [month, setMonth] = useState('all');
+  const [category, setCategory] = useState('all');
+  const [drill, setDrill] = useState(null); // { channel } or { merchant } from the Spending tab
   const [sort, setSort] = useState({ key: 'date', dir: 1 });
+
+  function showTransactions(filter) {
+    setQuery('');
+    setDirection('out');
+    setMonth(filter.month || 'all');
+    setCategory(filter.category || 'all');
+    setDrill(filter.channel ? { channel: filter.channel } : filter.merchant ? { merchant: filter.merchant } : null);
+    setTab('transactions');
+    window.scrollTo({ top: 0 });
+  }
 
   const summary = useMemo(() => summarize(transactions), [transactions]);
 
@@ -372,11 +416,11 @@ function Results({ transactions, fileName }) {
     const list = transactions.filter((t) => {
       if (direction === 'in' && t.amount <= 0) return false;
       if (direction === 'out' && t.amount >= 0) return false;
-      if (month !== 'all') {
-        const key = `${t.date.getFullYear()}-${String(t.date.getMonth() + 1).padStart(2, '0')}`;
-        if (key !== month) return false;
-      }
-      return !q || t.description.toLowerCase().includes(q);
+      if (month !== 'all' && monthKey(t.date) !== month) return false;
+      if (category !== 'all' && t.category !== category) return false;
+      if (drill?.channel && t.channel !== drill.channel) return false;
+      if (drill?.merchant && t.merchantKey !== drill.merchant) return false;
+      return !q || t.description.toLowerCase().includes(q) || t.category.toLowerCase().includes(q);
     });
     const val = (t) => (sort.key === 'date' ? t.date.getTime() : sort.key === 'amount' ? t.amount : t.description);
     return [...list].sort((a, b) => {
@@ -384,7 +428,7 @@ function Results({ transactions, fileName }) {
       const y = val(b);
       return (x < y ? -1 : x > y ? 1 : a.id - b.id) * sort.dir;
     });
-  }, [transactions, query, direction, month, sort]);
+  }, [transactions, query, direction, month, category, drill, sort]);
 
   const visibleTotal = visible.reduce((s, t) => s + t.amount, 0);
   const maxMonth = Math.max(...summary.months.map((m) => Math.max(m.moneyIn, m.moneyOut)), 1);
@@ -416,7 +460,23 @@ function Results({ transactions, fileName }) {
         {summary.closingBalance !== null && <Stat label="Last balance" value={fmtMoney(summary.closingBalance)} />}
       </section>
 
-      {summary.months.length > 0 && (
+      <div className="tabs" role="tablist" aria-label="View">
+        {[['spending', 'Spending'], ['transactions', 'Transactions']].map(([v, l]) => (
+          <button key={v} role="tab" aria-selected={tab === v} onClick={() => setTab(v)}>{l}</button>
+        ))}
+      </div>
+
+      {tab === 'spending' && (
+        <Spending
+          transactions={transactions}
+          prefs={prefs}
+          onPrefs={onPrefs}
+          ownerName={detectedOwner}
+          onDrill={showTransactions}
+        />
+      )}
+
+      {tab === 'transactions' && summary.months.length > 0 && (
         <section className="panel">
           <h2>By month</h2>
           <div className="table-wrap">
@@ -460,6 +520,7 @@ function Results({ transactions, fileName }) {
         </section>
       )}
 
+      {tab === 'transactions' && (
       <section className="panel">
         <div className="toolbar">
           <input
@@ -481,8 +542,18 @@ function Results({ transactions, fileName }) {
               return <option key={m.key} value={m.key}>{monthFmt.format(new Date(y, mo - 1, 1))}</option>;
             })}
           </select>
+          <select aria-label="Category" value={category} onChange={(e) => setCategory(e.target.value)}>
+            <option value="all">All categories</option>
+            {CATEGORIES.map((c) => <option key={c}>{c}</option>)}
+          </select>
           <button onClick={download}>Download CSV</button>
         </div>
+        {drill && (
+          <p className="chip">
+            Only {drill.channel ? CHANNELS[drill.channel] : visible[0]?.merchant || drill.merchant}
+            <button className="link" onClick={() => setDrill(null)}>Show all</button>
+          </p>
+        )}
         <p className="count">
           Showing {visible.length} of {transactions.length} · total {fmtMoney(visibleTotal)}
         </p>
@@ -497,6 +568,7 @@ function Results({ transactions, fileName }) {
                 <th className="num" aria-sort={ariaSort('amount')}>
                   <button onClick={() => sortBy('amount')}>Amount{arrow('amount')}</button>
                 </th>
+                <th>Category</th>
                 <th className="num">Balance</th>
               </tr>
             </thead>
@@ -508,6 +580,10 @@ function Results({ transactions, fileName }) {
                   <td className={`num ${t.amount >= 0 ? 'in' : 'out'}`}>
                     {t.amount > 0 ? '+' : ''}{fmtMoney(t.amount)}
                   </td>
+                  <td className="nowrap">
+                    {t.category}
+                    <span className="sub">{CHANNELS[t.channel]}</span>
+                  </td>
                   <td className="num muted">{t.balance !== null ? fmtMoney(t.balance) : ''}</td>
                 </tr>
               ))}
@@ -515,6 +591,7 @@ function Results({ transactions, fileName }) {
           </table>
         </div>
       </section>
+      )}
     </>
   );
 }

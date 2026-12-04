@@ -19,6 +19,22 @@ Click **Try a sample statement** to see it working with fictional data
 (`public/sample-statement.xlsx`, regenerated with `npm run sample`), or
 **Try an encrypted sample** (password `rahasia123`).
 
+## Tracking spending
+
+The **Spending** tab sorts every payment by what it was for:
+
+- `src/categorize.js` splits each description into a **payment method** (QRIS, bank
+  transfer, e-wallet, credit card bill, cash…) and a **merchant or person**. For QRIS
+  ("Pembayaran QR ke SHOP NAME - QRIS 6248…") the shop name is the merchant.
+- A **category** (Food & drink, Groceries, Online shopping, Health, Transport…) is
+  guessed from keywords in the name. Change any merchant's category in the
+  "Shops and people you paid" table; the choice is saved in the browser
+  (`localStorage`) and applied to every payment to that name.
+- Transfers to and from your own name (read from the statement header, editable in
+  Settings) count as "Between my accounts", and investments as "Savings &
+  investment". Neither counts as spending unless you turn them on.
+- Click a category, payment method or merchant to see its transactions.
+
 ## Password-protected files
 
 Many banks email statements as `.xlsx` files with a password to open (often based on
@@ -59,6 +75,8 @@ Bank exports differ a lot, so `src/parser.js` detects the layout and the
 ```
 src/parser.js       reading, detection and parsing (no React)
 src/decrypt.js      decrypting password-protected .xlsx files
+src/categorize.js   payment method, merchant and category for each transaction
+src/Spending.jsx    the Spending tab
 src/*.test.js       unit tests
 src/App.jsx         UI
 src/styles.css      styles

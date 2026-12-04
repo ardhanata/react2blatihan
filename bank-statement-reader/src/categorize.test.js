@@ -1,0 +1,96 @@
+import { describe, it, expect } from 'vitest';
+import { parseDescription, categorize, groupSpending, mentionsOwner, DEFAULT_NOT_SPENDING } from './categorize.js';
+import { detectAccountName } from './parser.js';
+
+describe('parseDescription', () => {
+  it.each([
+    ['Pembayaran QR ke Shopee Indonesia - QRIS 624817782904', 'qris', 'Shopee Indonesia'],
+    ['Pembayaran QR ke WARUNG BU SRI 609224202445', 'qris', 'WARUNG BU SRI'],
+    ['Pembayaran QR ke IDM QRIS LIVIN 628901134680', 'qris', 'IDM QRIS LIVIN'],
+    ['QRIS PAYMENT KOPI SENJA JAKARTA', 'qris', 'KOPI SENJA JAKARTA'],
+    ['Transfer BI Fast Ke BRI BUDI SANTOSO 21701059750508 arisan', 'transfer', 'BUDI SANTOSO'],
+    ['Transfer ke Bank lain BSI 1400000/SITI AMINAH 900357100224400100', 'transfer', 'SITI AMINAH'],
+    ['Transfer antar Mandiri RINA WATI', 'transfer', 'RINA WATI'],
+    ['Pembayaran kartu kredit 4799311100000000', 'card', 'Credit card'],
+    ['Penarikan tunai ATM 123456', 'cash', 'Cash'],
+    ['Biaya transfer ke Bank lain', 'fee', 'Biaya transfer ke Bank lain'],
+    ['Pembayaran GoPay 081200000000', 'ewallet', 'Gopay'],
+    ['Pembayaran Midtrans 140447247238', 'gateway', 'Midtrans'],
+    ['Pembayaran Klik Indomaret Perkasa, PT 7000108111892304', 'gateway', 'Indomaret (online)'],
+    ['9511 00777Andi Wijaya KoperasidllSeptember Kantor Pusat', 'auto', 'Payroll deduction: Koperasi'],
+  ])('%s', (description, channel, merchant) => {
+    expect(parseDescription(description)).toMatchObject({ channel, merchant });
+  });
+});
+
+describe('parseDescription with separate lines', () => {
+  const lines = (s) => s.split('\n');
+  it.each([
+    ['Transfer ke BANK MANDIRI\nDEWI LESTARI 1234567890123\npelunasan', 'transfer', 'DEWI LESTARI'],
+    ['Transfer BI Fast\nKe BRI\nBUDI SANTOSO 217010597505\narisan', 'transfer', 'BUDI SANTOSO'],
+    ['Transfer ke Bank lain\nBSI 1400000/SITI AMINAH 900357100224400100', 'transfer', 'SITI AMINAH'],
+    ['Transfer antar Mandiri\nDARI KLINIK SEHAT\nPengembalian deposit', 'transfer', 'KLINIK SEHAT'],
+    ['Transfer otomatis\nDARI 1110001234567 KE 1110007654321', 'auto', 'Auto transfer to account …4321'],
+  ])('%s', (raw, channel, merchant) => {
+    expect(parseDescription(raw.replace(/\n/g, ' '), lines(raw))).toMatchObject({ channel, merchant });
+  });
+});
+
+describe('categorize', () => {
+  const tx = (description, amount) => ({ id: Math.random(), date: new Date(2026, 8, 1), description, amount, balance: null });
+  const run = (list, opts) => categorize(list, { ownerName: 'ANDI WIJAYA KUSUMA', ...opts });
+
+  it('categorizes QRIS payments by merchant', () => {
+    const out = run([
+      tx('Pembayaran QR ke Shopee Indonesia - QRIS 6248177', -150000),
+      tx('Pembayaran QR ke RS SEHAT SENTOSA - QRIS 625394069043', -500000),
+      tx('Pembayaran QR ke Sate Taichan Mas Roni - QRIS 625394069043', -40000),
+      tx('Pembayaran QR ke Access By KAI - QRIS 625394069043', -250000),
+      tx('Pembayaran QR ke IDM QRIS LIVIN 628901134680', -56000),
+      tx('Pembayaran QR ke ANEKA JAYA 628901134680', -10000),
+    ]);
+    expect(out.map((t) => t.category)).toEqual([
+      'Online shopping', 'Health', 'Food & drink', 'Transport', 'Groceries', 'Other',
+    ]);
+  });
+
+  it('recognises transfers between my own accounts', () => {
+    expect(mentionsOwner('Transfer BI Fast Ke BRI ANDI WIJAYA KUSUM', 'ANDI WIJAYA KUSUMA')).toBe(true);
+    expect(mentionsOwner('Transfer BI Fast Ke BRI ANDI SAPUTRA', 'ANDI WIJAYA KUSUMA')).toBe(false);
+    const out = run([
+      tx('Transfer BI Fast Ke BRI ANDI WIJAYA KUSUM 21701059750508', -5000000),
+      tx('Transfer BI Fast Ke BRI SITI AMINAH 78401003238507', -2000000),
+      tx('Transfer BI Fast Dari BCA ANDI WIJAYA KUSUM 2302866296', 4000000),
+      tx('Transfer dari PT. MAJU JAYA GAJI', 9000000),
+    ]);
+    expect(out.map((t) => t.category)).toEqual(['Between my accounts', 'Transfers to others', 'Between my accounts', 'Income']);
+  });
+
+  it('applies user overrides to money out only', () => {
+    const out = run([tx('Pembayaran QR ke ANEKA JAYA 628901134680', -10000)], { overrides: { 'ANEKA JAYA': 'Groceries' } });
+    expect(out[0]).toMatchObject({ category: 'Groceries', guessed: 'Other' });
+  });
+
+  it('groups spending and leaves out non-spending categories', () => {
+    const out = run([
+      tx('Pembayaran QR ke Kopi Kita - QRIS 1234567', -20000),
+      tx('Pembayaran QR ke Kopi Kita - QRIS 7654321', -30000),
+      tx('Transaksi investasi', -700000),
+      tx('Transfer dari PT. MAJU JAYA GAJI', 9000000),
+    ]);
+    const groups = groupSpending(out, 'merchant', DEFAULT_NOT_SPENDING);
+    expect(groups.map((g) => [g.key, g.total, g.count])).toEqual([['Kopi Kita', 50000, 2]]);
+  });
+});
+
+describe('detectAccountName', () => {
+  it('reads "Nama/Name : …" above the header', () => {
+    const rows = [
+      ['e-Statement'],
+      ['Nama/Name', ':', 'ANDI WIJAYA KUSUMA ', 'Periode/Period', ':', '01 Sep 2026 - 30 Sep 2026'],
+      ['No', 'Tanggal', 'Keterangan', 'Dana Masuk (IDR)', 'Dana Keluar (IDR)', 'Saldo (IDR)'],
+    ];
+    expect(detectAccountName(rows, 2)).toBe('ANDI WIJAYA KUSUMA');
+    expect(detectAccountName(rows, 0)).toBe('');
+  });
+});

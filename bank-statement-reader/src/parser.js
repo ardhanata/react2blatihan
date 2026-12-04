@@ -269,7 +269,8 @@ export function buildTransactions(rows, options) {
 
   for (let i = headerRow + 1; i < rows.length; i++) {
     const row = rows[i];
-    const description = String(get(row, 'description') ?? '').replace(/\s+/g, ' ').trim();
+    const rawDescription = String(get(row, 'description') ?? '');
+    const description = rawDescription.replace(/\s+/g, ' ').trim();
     let amount = null;
 
     if (mapping.debit >= 0 || mapping.credit >= 0) {
@@ -308,11 +309,27 @@ export function buildTransactions(rows, options) {
       id: i,
       date,
       description,
+      // Some banks put type, counterparty and note on separate lines in one cell.
+      lines: rawDescription.split(/\r?\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean),
       amount: Math.round(amount * 100) / 100,
       balance: bal ? bal.value : null,
     });
   }
   return transactions;
+}
+
+/** Reads the account holder's name from the rows above the table ("Nama/Name : …"). */
+export function detectAccountName(rows, headerRow) {
+  for (const row of rows.slice(0, headerRow)) {
+    for (let i = 0; i < row.length; i++) {
+      if (!/^\s*(nama|name|nama\s*\/\s*name|account name|nama nasabah|nama pemilik)\s*:?\s*$/i.test(String(row[i]))) continue;
+      for (const cell of row.slice(i + 1)) {
+        const v = String(cell ?? '').replace(/^[\s:]+/, '').trim();
+        if (v && /[a-z]/i.test(v)) return v;
+      }
+    }
+  }
+  return '';
 }
 
 /** Runs the full auto-detection on a sheet's rows. */
@@ -361,7 +378,7 @@ export function toCsv(transactions) {
   };
   const iso = (d) =>
     `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  const lines = [['date', 'description', 'money_in', 'money_out', 'amount', 'balance'].join(',')];
+  const lines = [['date', 'description', 'money_in', 'money_out', 'amount', 'balance', 'category', 'merchant'].join(',')];
   for (const t of transactions) {
     lines.push(
       [
@@ -371,6 +388,8 @@ export function toCsv(transactions) {
         t.amount < 0 ? -t.amount : '',
         t.amount,
         t.balance ?? '',
+        esc(t.category ?? ''),
+        esc(t.merchant ?? ''),
       ].join(','),
     );
   }

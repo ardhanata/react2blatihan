@@ -143,6 +143,6 @@ describe('detection and building', () => {
     ];
     const tx = buildTransactions(rows, { ...autoDetect(rows), fallbackYear: 2024 });
     expect(tx.map((t) => t.amount)).toEqual([20, -75.25]);
-    expect(toCsv(tx).split('\n')[2]).toBe('2024-06-02,"Groceries, weekly",,75.25,-75.25,');
+    expect(toCsv(tx).split('\n')[2]).toBe('2024-06-02,"Groceries, weekly",,75.25,-75.25,,,');
   });
 });
