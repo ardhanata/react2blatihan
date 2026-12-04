@@ -11,12 +11,17 @@ describe('parseDescription', () => {
     ['Transfer BI Fast Ke BRI BUDI SANTOSO 21701059750508 arisan', 'transfer', 'BUDI SANTOSO'],
     ['Transfer ke Bank lain BSI 1400000/SITI AMINAH 900357100224400100', 'transfer', 'SITI AMINAH'],
     ['Transfer antar Mandiri RINA WATI', 'transfer', 'RINA WATI'],
-    ['Pembayaran kartu kredit 4799311100000000', 'card', 'Credit card'],
+    ['Pembayaran kartu kredit 4111111111111111', 'card', 'Credit card'],
     ['Penarikan tunai ATM 123456', 'cash', 'Cash'],
     ['Biaya transfer ke Bank lain', 'fee', 'Biaya transfer ke Bank lain'],
-    ['Pembayaran GoPay 081200000000', 'ewallet', 'Gopay'],
-    ['Pembayaran Midtrans 140447247238', 'gateway', 'Midtrans'],
-    ['Pembayaran Klik Indomaret Perkasa, PT 7000108111892304', 'gateway', 'Indomaret (online)'],
+    ['Pembayaran GoPay Customer 081200000000', 'ewallet', 'GoPay'],
+    ['Pembayaran ShopeePay 89381200000000', 'ewallet', 'ShopeePay'],
+    ['Top-up e-money 6032000000001234', 'ewallet', 'E-money card …1234'],
+    ['Pembayaran Tokopedia 8870881200000000', 'va', 'Tokopedia'],
+    ['Pembayaran Midtrans 140447247238', 'va', 'Midtrans (shop not shown)'],
+    ['Pembayaran Xendit 88908 88908014861317094', 'va', 'Xendit (shop not shown)'],
+    ['Pembayaran Klik Indomaret Perkasa, PT 7000181200000000', 'va', 'Klik Indomaret'],
+    ['BRIVA 12345678901234 SEKOLAH CERIA', 'va', 'SEKOLAH CERIA'],
     ['9511 00777Andi Wijaya KoperasidllSeptember Kantor Pusat', 'auto', 'Payroll deduction: Koperasi'],
   ])('%s', (description, channel, merchant) => {
     expect(parseDescription(description)).toMatchObject({ channel, merchant });
@@ -51,6 +56,25 @@ describe('categorize', () => {
     ]);
     expect(out.map((t) => t.category)).toEqual([
       'Online shopping', 'Health', 'Food & drink', 'Transport', 'Groceries', 'Other',
+    ]);
+  });
+
+  it('sorts e-wallet top-ups and VA payments', () => {
+    const out = run([
+      tx('Pembayaran GoPay Customer 081200000000', -100000),
+      tx('Pembayaran OVO 081200000000', -50000),
+      tx('Pembayaran GoPay Customer 089900005678', -20000),
+      tx('Pembayaran Tokopedia 8870881200000000', -250000),
+      tx('Pembayaran Alfagift 8833681200000000', -70000),
+      tx('Pembayaran Xendit 88908 88908014861317094', -410000),
+    ]);
+    expect(out.map((t) => [t.channel, t.merchant, t.category])).toEqual([
+      ['ewallet', 'GoPay', 'E-wallet top-up'],
+      ['ewallet', 'OVO', 'E-wallet top-up'],
+      ['ewallet', 'GoPay to another number …5678', 'Transfers to others'],
+      ['va', 'Tokopedia', 'Online shopping'],
+      ['va', 'Alfagift', 'Groceries'],
+      ['va', 'Xendit (shop not shown)', 'Online payment (unknown shop)'],
     ]);
   });
 

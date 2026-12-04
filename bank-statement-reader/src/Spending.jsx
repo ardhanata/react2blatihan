@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { CATEGORIES, CHANNELS, groupSpending } from './categorize.js';
+import { CATEGORIES, CHANNELS, CHANNEL_HINTS, groupSpending } from './categorize.js';
 
 const moneyFmt = new Intl.NumberFormat(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 });
 const monthFmt = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short' });
@@ -80,16 +80,14 @@ export default function Spending({ transactions, prefs, onPrefs, ownerName, onDr
         </section>
         <section className="panel">
           <h2>How you paid</h2>
-          <p className="hint">
-            QRIS is the scan-to-pay QR code. The bank only records the shop's name, so
-            each QRIS payment is sorted by that name below.
-          </p>
+          <p className="hint">Click a payment method to see where the money went.</p>
           <BarList
             groups={byChannel}
             total={total}
             label={(g) => CHANNELS[g.key]}
             onDrill={(g) => onDrill({ channel: g.key, month })}
             expand={(g) => groupSpending(g.items, 'merchantKey', [])}
+            hints={CHANNEL_HINTS}
           />
         </section>
       </div>
@@ -154,7 +152,7 @@ function Tile({ label, value, note, small }) {
   );
 }
 
-function BarList({ groups, total, label, onDrill, expand }) {
+function BarList({ groups, total, label, onDrill, expand, hints = {} }) {
   const [open, setOpen] = useState(null);
   const max = groups[0]?.total || 1;
   if (!groups.length) return <p className="muted">No spending in this period.</p>;
@@ -180,6 +178,7 @@ function BarList({ groups, total, label, onDrill, expand }) {
             </button>
             {sub && (
               <div className="sublist">
+                {hints[g.key] && <p className="hint">{hints[g.key]}</p>}
                 <ol>
                   {sub.slice(0, 10).map((m) => (
                     <li key={m.key}>

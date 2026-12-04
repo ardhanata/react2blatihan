@@ -33,8 +33,8 @@ export const DEFAULT_NOT_SPENDING = ['Between my accounts', 'Savings & investmen
 export const CHANNELS = {
   qris: 'QRIS (scan to pay)',
   transfer: 'Bank transfer',
-  ewallet: 'E-wallet',
-  gateway: 'Online payment',
+  ewallet: 'E-wallet top-up',
+  va: 'Virtual account (online shop)',
   card: 'Credit card bill',
   cash: 'Cash withdrawal',
   debit: 'Debit card',
@@ -43,8 +43,56 @@ export const CHANNELS = {
   other: 'Other',
 };
 
-const EWALLETS = /\b(gopay|ovo|shopeepay|linkaja|dana|flip|kaspro|i\.saku|isaku|astrapay|doku)\b/i;
-const GATEWAYS = /\b(midtrans|xendit|duitku|ipaymu|faspay|espay|nicepay|finpay|winpay|tripay|gapura|klik indomaret)\b/i;
+/** What each payment method means, shown in the Spending tab. */
+export const CHANNEL_HINTS = {
+  qris: "Scan-to-pay QR code. The bank records the shop's name, so these are sorted by shop.",
+  ewallet:
+    "Money moved into an e-wallet or e-money card. What you bought with it is only in the wallet app's history. " +
+    "Top-ups to a phone number that isn't yours count as transfers to others.",
+  va:
+    'Virtual account (VA) payments for online orders. Midtrans, Xendit and similar are payment companies used by ' +
+    "many shops, so the shop isn't named: match the VA number in the transaction with your order emails.",
+};
+
+const EWALLETS = [
+  [/gopay/i, 'GoPay'],
+  [/shopee ?pay/i, 'ShopeePay'],
+  [/\bovo\b/i, 'OVO'],
+  [/\bdana\b/i, 'DANA'],
+  [/link ?aja/i, 'LinkAja'],
+  [/kaspro/i, 'KasPro'],
+  [/i\.?saku/i, 'i.saku'],
+  [/astra ?pay/i, 'AstraPay'],
+  [/sakuku/i, 'Sakuku'],
+  [/\bdoku\b/i, 'DOKU'],
+  [/\bflip\b/i, 'Flip'],
+];
+const EMONEY_CARDS = /(e-?money|flazz|brizzi|tap ?cash|jakcard)/i;
+const SHOPS = [
+  [/tokopedia/i, 'Tokopedia'],
+  [/shopee(?! ?pay)/i, 'Shopee'],
+  [/lazada/i, 'Lazada'],
+  [/blibli/i, 'Blibli'],
+  [/bukalapak/i, 'Bukalapak'],
+  [/tiktok/i, 'TikTok Shop'],
+  [/zalora/i, 'Zalora'],
+  [/sociolla/i, 'Sociolla'],
+  [/alfagift/i, 'Alfagift'],
+  [/klik ?indomaret/i, 'Klik Indomaret'],
+  [/traveloka/i, 'Traveloka'],
+  [/tiket\.?com/i, 'tiket.com'],
+  [/agoda/i, 'Agoda'],
+  [/\bkai\b/i, 'KAI (train tickets)'],
+  [/jd\.id/i, 'JD.ID'],
+];
+const GATEWAYS = /\b(midtrans|xendit|duitku|ipaymu|faspay|espay|nicepay|finpay|winpay|tripay|gapura|durianpay|oy indonesia)\b/i;
+const PAYMENT_START = /^(Pembayaran|Bayar|Payment|Top ?-?up|Topup|Isi saldo|Isi ulang|VA|Virtual Account|BRIVA|Pembelian)\b/i;
+
+/** The customer, VA or card number: the second line of the cell, or the last long number. */
+const refNumber = (d, lines) => {
+  const fromLine = lines && lines.length > 1 && lines[1].match(/^\d{6,}$/) ? lines[1] : null;
+  return fromLine || (d.match(/(\d{8,})(?!.*\d{8,})/) || [])[1] || '';
+};
 
 const clean = (s) =>
   s
@@ -112,12 +160,24 @@ export function parseDescription(description, lines = null) {
   if (/^(Biaya|Admin|Fee|Pajak|Tax|Bea materai)\b/i.test(d)) {
     return { channel: 'fee', merchant: clean(d) };
   }
-  if ((m = d.match(EWALLETS)) && /^(Pembayaran|Top ?up|Isi saldo|Payment)/i.test(d)) {
-    return { channel: 'ewallet', merchant: titleCase(m[1]) };
-  }
-  if ((m = d.match(GATEWAYS))) {
-    const merchant = /klik indomaret/i.test(m[1]) ? 'Indomaret (online)' : titleCase(m[1]);
-    return { channel: 'gateway', merchant };
+
+  // E-wallets, e-money cards and virtual accounts: "Pembayaran GoPay Customer\n0812…",
+  // "Top-up e-money\n6032…", "Pembayaran Tokopedia\n88708…", "Pembayaran Xendit 88908\n88908…"
+  if (PAYMENT_START.test(d)) {
+    const ref = refNumber(d, lines);
+    if (EMONEY_CARDS.test(d) && !/kartu kredit/i.test(d)) {
+      return { channel: 'ewallet', merchant: `E-money card ${last4(ref)}`.trim(), ref, wallet: 'card' };
+    }
+    const wallet = EWALLETS.find(([re]) => re.test(d));
+    if (wallet) return { channel: 'ewallet', merchant: wallet[1], ref, wallet: wallet[1] };
+    const shop = SHOPS.find(([re]) => re.test(d));
+    if (shop) return { channel: 'va', merchant: shop[1], ref };
+    if ((m = d.match(GATEWAYS))) {
+      return { channel: 'va', merchant: `${titleCase(m[1])} (shop not shown)`, ref, gateway: true };
+    }
+    if (/\b(VA|virtual account|BRIVA)\b/i.test(d)) {
+      return { channel: 'va', merchant: clean(d.replace(/\b(pembayaran|payment|bayar|VA|virtual account|BRIVA)\b/gi, '')) || 'Virtual account', ref };
+    }
   }
   if (/^Transfer otomatis|autodebet|auto debet|standing instruction/i.test(d)) {
     return { channel: 'auto', merchant: clean(d.replace(/^Transfer otomatis\s*/i, 'Auto transfer ')) };
@@ -171,7 +231,7 @@ const CHANNEL_DEFAULT = {
   cash: 'Cash withdrawal',
   fee: 'Fees & tax',
   ewallet: 'E-wallet top-up',
-  gateway: 'Online payment (unknown shop)',
+  va: 'Online shopping',
   transfer: 'Transfers to others',
   auto: 'Scheduled transfers',
 };
@@ -199,6 +259,8 @@ export function guessCategory(description, parsed, amount, ownerName) {
   if (/^Bunga|interest/i.test(description)) return 'Income';
   if (channel === 'transfer' && ownerName && mentionsOwner(text, ownerName)) return 'Between my accounts';
   if (channel === 'card' || channel === 'cash' || channel === 'fee') return CHANNEL_DEFAULT[channel];
+  if (channel === 'ewallet') return 'E-wallet top-up';
+  if (parsed.gateway) return 'Online payment (unknown shop)';
   for (const [category, re] of RULES) if (re.test(text)) return category;
   if (channel === 'auto' && ownerName && mentionsOwner(text, ownerName)) return 'Dues & deductions';
   return CHANNEL_DEFAULT[channel] || 'Other';
@@ -211,13 +273,36 @@ export const merchantKey = (merchant) => merchant.toUpperCase().replace(/\s+/g, 
  * overrides: { [merchantKey]: category } chosen by the user.
  */
 export function categorize(transactions, { ownerName = '', overrides = {} } = {}) {
-  return transactions.map((t) => {
-    const parsed = parseDescription(t.description, t.lines);
+  const parsedAll = transactions.map((t) => parseDescription(t.description, t.lines));
+  const myPhone = detectOwnPhone(parsedAll);
+  return transactions.map((t, i) => {
+    let parsed = parsedAll[i];
+    let guessed;
+    const phone = parsed.wallet && parsed.wallet !== 'card' ? phoneOf(parsed.ref) : '';
+    if (myPhone && phone && phone !== myPhone) {
+      // Topping up someone else's wallet is sending them money.
+      parsed = { ...parsed, merchant: `${parsed.wallet} to another number ${last4(phone)}` };
+      guessed = t.amount < 0 ? 'Transfers to others' : 'Income';
+    }
     const key = merchantKey(parsed.merchant);
-    const guessed = guessCategory(t.description, parsed, t.amount, ownerName);
+    guessed ??= guessCategory(t.description, parsed, t.amount, ownerName);
     const category = t.amount < 0 && overrides[key] ? overrides[key] : guessed;
     return { ...t, channel: parsed.channel, merchant: parsed.merchant, merchantKey: key, category, guessed };
   });
+}
+
+/** Last 10 digits of a phone-based wallet number ("0812…", "893" + phone, …). */
+const phoneOf = (ref) => (ref && ref.length >= 10 ? ref.slice(-10) : '');
+
+/** The phone number used for most e-wallet top-ups, taken to be the account holder's. */
+export function detectOwnPhone(parsedList) {
+  const counts = new Map();
+  for (const p of parsedList) {
+    const phone = p.wallet && p.wallet !== 'card' ? phoneOf(p.ref) : '';
+    if (phone) counts.set(phone, (counts.get(phone) || 0) + 1);
+  }
+  const [best] = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  return best && best[1] >= 2 ? best[0] : '';
 }
 
 /** Spending (money out in categories that count) grouped by a field. */
