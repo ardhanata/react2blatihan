@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseDescription, categorize, groupSpending, mentionsOwner, DEFAULT_NOT_SPENDING } from './categorize.js';
+import { parseDescription, categorize, groupSpending, mentionsOwner, recategorize, txKey, DEFAULT_NOT_SPENDING } from './categorize.js';
 import { detectAccountName } from './parser.js';
 
 describe('parseDescription', () => {
@@ -177,5 +177,42 @@ describe('detectAccountName', () => {
     ];
     expect(detectAccountName(rows, 2)).toBe('ANDI WIJAYA KUSUMA');
     expect(detectAccountName(rows, 0)).toBe('');
+  });
+});
+
+describe('recategorize from the money flow', () => {
+  const tx = (id, day, description, amount) => ({ id, date: new Date(2026, 9, day), description, amount });
+  const list = [
+    tx(1, 3, 'Pembayaran QR ke Shopee Indonesia 609400000001', -110000),
+    tx(2, 9, 'Pembayaran QR ke Shopee Indonesia 609400000002', -45000),
+    tx(3, 12, 'Pembayaran QR ke KOPI SENJA 609400000003', -30000),
+  ];
+  const shop = (o) => categorize(list, { overrides: o });
+
+  it('moves one payment on its own and leaves the rest of the shop', () => {
+    const before = shop({});
+    const o = recategorize({}, { scope: 'payment', items: [before[1]], category: 'Food & drink' });
+    const after = shop(o);
+    expect(after[1].category).toBe('Food & drink');
+    expect(after[0].category).toBe(before[0].category);
+    expect(Object.keys(o)).toEqual([txKey(list[1])]);
+  });
+
+  it('moves a whole shop and forgets single-payment choices for it', () => {
+    let o = recategorize({}, { scope: 'payment', items: [shop({})[1]], category: 'Food & drink' });
+    const shopee = shop(o).filter((t) => t.merchant === 'Shopee Indonesia');
+    o = recategorize(o, { scope: 'shop', items: shopee, category: 'Groceries' });
+    expect(shop(o).map((t) => t.category).slice(0, 2)).toEqual(['Groceries', 'Groceries']);
+    expect(o).toEqual({ 'SHOPEE INDONESIA': 'Groceries' });
+  });
+
+  it('drops the choice when it matches the guess again', () => {
+    const t = shop({})[0];
+    let o = recategorize({}, { scope: 'payment', items: [t], category: 'Food & drink' });
+    o = recategorize(o, { scope: 'payment', items: [shop(o)[0]], category: t.category });
+    expect(o).toEqual({});
+    o = recategorize({}, { scope: 'shop', items: [t], category: 'Shopping' });
+    o = recategorize(o, { scope: 'shop', items: [shop(o)[0]], category: t.guessed });
+    expect(o).toEqual({});
   });
 });

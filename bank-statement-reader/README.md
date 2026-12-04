@@ -25,8 +25,16 @@ The main view is a Sankey diagram of the period: where money came from (salary a
 other income, your other accounts, or your balance when you spent more than came in),
 through your account, to where it went, by category or by payment method (QRIS,
 virtual account, e-wallet…). Click a box on the right to follow the money on to the
-shops and people behind it, then click one of those to see its transactions. The
-start page shows the same diagram for the sample statement.
+shops and people behind it, then click one of those to list every payment by date,
+with a subtotal per month. Boxes on the left list the income behind them.
+
+Each payment in that list has a category picker, and a single-name list also has one
+for the whole name. A change redraws the diagram at once and can be undone. Changes
+are saved in the browser. A whole-name choice applies to every payment to that name.
+A single-payment choice applies to that payment only (keyed by date, amount and
+description) and wins over the name's category.
+
+The start page shows the same diagram for the sample statement.
 
 `src/flow.js` builds the nodes and links (tested in `src/flow.test.js`);
 `src/MoneyFlow.jsx` lays them out with [d3-sankey](https://github.com/d3/d3-sankey)
@@ -41,8 +49,8 @@ The **Spending** tab sorts every payment by what it was for:
   transfer, e-wallet, credit card bill, cash…) and a **merchant or person**. For QRIS
   ("Pembayaran QR ke SHOP NAME - QRIS 6248…") the shop name is the merchant.
 - A **category** (Food & drink, Groceries, Online shopping, Health, Transport…) is
-  guessed from keywords in the name. Change any merchant's category in the
-  "Shops and people you paid" table; the choice is saved in the browser
+  guessed from keywords in the name. Change it from the money flow (see above)
+  or in the "Shops and people you paid" table; the choice is saved in the browser
   (`localStorage`) and applied to every payment to that name.
 - Transfers to and from your own name (read from the statement header, editable in
   Settings) count as "Between my accounts", and investments as "Savings &

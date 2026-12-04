@@ -319,12 +319,48 @@ export function categorize(transactions, { ownerName = '', overrides = {} } = {}
   const travelPayers = new Set(
     result.filter((t) => t.amount > 0 && t.guessed === 'Business travel reimbursement').map((t) => t.merchantKey),
   );
-  return result.map((t) => {
-    if (t.amount <= 0 || t.guessed !== 'Other income') return t;
-    if (!travelPayers.has(t.merchantKey) && !TREASURER.test(t.merchant)) return t;
-    const guessed = 'Business travel reimbursement';
-    return { ...t, guessed, category: overrides[`in:${t.merchantKey}`] || guessed };
-  });
+  return result
+    .map((t) => {
+      if (t.amount <= 0 || t.guessed !== 'Other income') return t;
+      if (!travelPayers.has(t.merchantKey) && !TREASURER.test(t.merchant)) return t;
+      const guessed = 'Business travel reimbursement';
+      return { ...t, guessed, category: overrides[`in:${t.merchantKey}`] || guessed };
+    })
+    .map((t) => {
+      // One payment can be moved on its own; shopCategory is what the rest of that shop's payments get.
+      const key = txKey(t);
+      const own = overrides[key];
+      return { ...t, txKey: key, shopCategory: t.category, category: own || t.category };
+    });
+}
+
+/** Key for a single payment's own category: stable across reloads of the same statement. */
+export function txKey(t) {
+  const d = t.date;
+  const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return `tx:${day}|${t.amount}|${t.description}`;
+}
+
+/**
+ * Returns new overrides after the user picks a category from the money flow.
+ * scope 'shop' sets it for every payment to/from that name (and drops single-payment choices for them);
+ * scope 'payment' sets it for one payment only.
+ */
+export function recategorize(overrides, { scope, items, category }) {
+  const next = { ...overrides };
+  if (scope === 'shop') {
+    const t = items[0];
+    const key = t.amount < 0 ? t.merchantKey : `in:${t.merchantKey}`;
+    if (items.every((i) => i.guessed === category)) delete next[key];
+    else next[key] = category;
+    for (const i of items) delete next[i.txKey];
+  } else {
+    for (const t of items) {
+      if (category === t.shopCategory) delete next[t.txKey];
+      else next[t.txKey] = category;
+    }
+  }
+  return next;
 }
 
 function categorizeEach(transactions, { ownerName, overrides }) {

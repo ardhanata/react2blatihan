@@ -271,12 +271,12 @@ table.tx .sub { display: block; font-size: 0.75rem; color: var(--muted); }
 .flow-canvas { position: relative; min-height: 120px; }
 .flow-canvas svg { display: block; overflow: visible; }
 
-.flow .link { fill: none; opacity: 0.32; transition: opacity 150ms ease; }
-.flow .link.in { stroke: #9aa39d; }
-.flow .link.spend { stroke: var(--accent); }
-.flow .link.other { stroke: #b9bdb6; opacity: 0.4; }
-.flow svg.is-hovering .link { opacity: 0.12; }
-.flow svg.is-hovering .link.on { opacity: 0.6; }
+.flow path.link { fill: none; opacity: 0.32; transition: opacity 150ms ease; }
+.flow path.link.in { stroke: #9aa39d; }
+.flow path.link.spend { stroke: var(--accent); }
+.flow path.link.other { stroke: #b9bdb6; opacity: 0.4; }
+.flow svg.is-hovering path.link { opacity: 0.12; }
+.flow svg.is-hovering path.link.on { opacity: 0.6; }
 
 .flow .node rect { fill: var(--accent); transition: opacity 150ms ease; }
 .flow .node.source rect { fill: #5e6461; }
@@ -334,6 +334,13 @@ table.tx .sub { display: block; font-size: 0.75rem; color: var(--muted); }
 .payments h3 { margin: 0 0 2px; font-size: 1rem; overflow-wrap: anywhere; }
 .payments-head p { margin: 0; font-size: 0.88rem; }
 .payments-list { max-height: 420px; }
+.recat { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: 4px 0 10px; font-size: 0.9rem; }
+.recat select { min-height: 32px; margin-left: 4px; }
+.payments .cat-inline { display: none; }
+.recat-status { margin: 0; min-height: 1.4em; color: var(--ink, inherit); }
+.payments select, .recat select { max-width: 15rem; }
+.payments td select { min-height: 30px; padding: 3px 6px; font-size: 0.82rem; }
+.payments select.changed, .recat select.changed { border-color: var(--accent); background: var(--accent-soft); }
 .payments table td { vertical-align: top; }
 .payments .month-row th, .payments .month-row td { background: #f4f6f2; font-size: 0.8rem; color: var(--muted); position: sticky; top: 33px; }
 .payments .strong { display: block; font-weight: 500; }
@@ -341,6 +348,9 @@ table.tx .sub { display: block; font-size: 0.75rem; color: var(--muted); }
 .payments tfoot th, .payments tfoot td { font-weight: 600; border-top: 2px solid var(--line); text-align: left; }
 .payments tfoot td { text-align: right; }
 @media (max-width: 640px) {
-  .payments table th:nth-child(3), .payments table td:nth-child(3) { display: none; }
-  .payments .month-row th { display: table-cell; }
+  .payments .method-col, .payments .cat-col { display: none; }
+  .payments .cat-inline { display: block; margin-top: 6px; }
+  .payments .cat-inline select { width: 100%; max-width: none; }
+  .recat label.inline { display: block; }
+  .recat select { display: block; width: 100%; max-width: none; margin: 6px 0 0; }
 }

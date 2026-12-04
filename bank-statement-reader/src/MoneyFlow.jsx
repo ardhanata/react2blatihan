@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { sankey, sankeyLinkHorizontal } from 'd3-sankey';
 import { buildFlow } from './flow.js';
-import { CHANNELS } from './categorize.js';
+import { CHANNELS, INCOME_CATEGORIES, SPENDING_CATEGORIES } from './categorize.js';
 
 const moneyFmt = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
 const dayFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
@@ -43,14 +43,18 @@ function spreadLabels(nodes, minGap) {
 /**
  * The money-flow (Sankey) diagram.
  * onDrill({ category | channel | merchant }) opens matching transactions; omit it for a read-only preview.
+ * onRecategorize({ scope: 'shop' | 'payment', items, category }) moves payments to another category
+ * and returns a function that undoes it.
  */
-export default function MoneyFlow({ transactions, notSpending, groupBy, onGroupBy, onDrill, title = 'Where your money flows' }) {
+export default function MoneyFlow({ transactions, notSpending, groupBy, onGroupBy, onDrill, onRecategorize, title = 'Where your money flows' }) {
   const wrap = useRef(null);
   const [width, setWidth] = useState(0);
   const [focus, setFocus] = useState(null);
   const [hover, setHover] = useState(null); // { id, x, y, text }
   const [asTable, setAsTable] = useState(false);
   const [selected, setSelected] = useState(null); // node whose payments are listed under the chart
+  // Changing a category gives new transaction objects; only a different statement or period resets the view.
+  const dataset = `${transactions.length}:${transactions[0]?.id}:${transactions.at(-1)?.id}`;
 
   // Measure in an effect, never during render.
   useEffect(() => {
@@ -63,7 +67,7 @@ export default function MoneyFlow({ transactions, notSpending, groupBy, onGroupB
   useEffect(() => {
     setFocus(null);
     setSelected(null);
-  }, [groupBy, transactions]);
+  }, [groupBy, dataset]);
 
   const flow = useMemo(
     () => buildFlow(transactions, { notSpending, groupBy, focus }),
@@ -136,7 +140,7 @@ export default function MoneyFlow({ transactions, notSpending, groupBy, onGroupB
           : {
               id: node.id,
               label: node.label,
-              items: node.items,
+              ids: new Set(node.items.map((t) => t.id)),
               direction: node.kind === 'source' ? 'in' : 'out',
               // what "Open in Transactions" filters on
               filter:
@@ -192,7 +196,7 @@ export default function MoneyFlow({ transactions, notSpending, groupBy, onGroupB
           <h2 id="flow-title">{title}</h2>
           <p className="hint">
             {onDrill
-              ? 'Click a box on the right to follow the money to shops and people, then a shop to list every payment. Boxes on the left list that income.'
+              ? 'Click a box on the right to follow the money to shops and people, then a shop to list every payment and fix its category. Boxes on the left list that income.'
               : 'Example with a fictional statement.'}
           </p>
         </div>
@@ -316,24 +320,29 @@ export default function MoneyFlow({ transactions, notSpending, groupBy, onGroupB
       {selected && (
         <Payments
           selection={selected}
+          // the same payments, with their current categories
+          items={transactions.filter((t) => selected.ids.has(t.id))}
           onClose={() => setSelected(null)}
           onOpenAll={() => onDrill(selected.filter)}
+          onRecategorize={onRecategorize}
         />
       )}
     </section>
   );
 }
 
-/** Every payment behind one box, by date, with a subtotal per month. */
-function Payments({ selection, onClose, onOpenAll }) {
+/** Every payment behind one box, by date, with a subtotal per month; each can be re-categorized here. */
+function Payments({ selection, items, onClose, onOpenAll, onRecategorize }) {
   const [newestFirst, setNewestFirst] = useState(false);
+  const [status, setStatus] = useState(null); // { text, undo }
   const ref = useRef(null);
   useEffect(() => {
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     ref.current?.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
+    setStatus(null);
   }, [selection.id]);
 
-  const sorted = [...selection.items].sort((a, b) => (a.date - b.date || a.id - b.id) * (newestFirst ? -1 : 1));
+  const sorted = [...items].sort((a, b) => (a.date - b.date || a.id - b.id) * (newestFirst ? -1 : 1));
   const total = sorted.reduce((s, t) => s + Math.abs(t.amount), 0);
   const months = [];
   for (const t of sorted) {
@@ -343,6 +352,30 @@ function Payments({ selection, onClose, onOpenAll }) {
     months.at(-1).total += Math.abs(t.amount);
   }
   const multiPayee = new Set(sorted.map((t) => t.merchantKey)).size > 1;
+  const choices = selection.direction === 'in' ? INCOME_CATEGORIES : SPENDING_CATEGORIES;
+  const categories = new Set(sorted.map((t) => t.category));
+  const shared = categories.size === 1 ? sorted[0]?.category : '';
+  const name = sorted[0]?.merchant ?? selection.label;
+
+  const move = (scope, list, category) => {
+    if (!onRecategorize || !category) return;
+    const undo = onRecategorize({ scope, items: list, category });
+    const what = scope === 'shop' ? `All ${list.length} ${list.length === 1 ? 'payment' : 'payments'} from ${name}` : `${list[0].merchant} on ${dayFmt.format(list[0].date)}`;
+    setStatus({ text: `${what} now in ${category}. The chart is updated.`, undo });
+  };
+
+  // On phones the picker sits under the description (CSS shows one of the two).
+  const picker = (t) => (
+    <select
+      name="paymentCategory"
+      aria-label={`Category for ${t.merchant}, ${dayFmt.format(t.date)}, ${fmt(Math.abs(t.amount))}`}
+      value={t.category}
+      className={t.category !== t.guessed ? 'changed' : ''}
+      onChange={(e) => move('payment', [t], e.target.value)}
+    >
+      {choices.map((c) => <option key={c}>{c}</option>)}
+    </select>
+  );
 
   return (
     <section className="payments" ref={ref} aria-labelledby="payments-title">
@@ -350,9 +383,13 @@ function Payments({ selection, onClose, onOpenAll }) {
         <div>
           <h3 id="payments-title">
             {selection.label}
-            {selection.context && <span className="muted"> in {selection.context}</span>}
+            {!multiPayee && shared ? (
+              <span className="muted"> in {shared}</span>
+            ) : (
+              selection.context && <span className="muted"> in {selection.context}</span>
+            )}
           </h3>
-          <p className="muted" aria-live="polite">
+          <p className="muted">
             {sorted.length} {sorted.length === 1 ? 'payment' : 'payments'} · {selection.direction === 'in' ? 'received' : 'paid'}{' '}
             <strong className="num">{fmt(total)}</strong>
           </p>
@@ -365,20 +402,61 @@ function Payments({ selection, onClose, onOpenAll }) {
           <button onClick={onClose} aria-label={`Close payments for ${selection.label}`}>Close</button>
         </div>
       </div>
+
+      {onRecategorize && sorted.length > 0 && (
+        <div className="recat">
+          {!multiPayee ? (
+            <label className="inline">
+              {selection.direction === 'in' ? 'Type of all money from' : 'Category for all payments to'} <strong>{name}</strong>{' '}
+              <select
+                name="shopCategory"
+                value={shared}
+                className={sorted.some((t) => t.category !== t.guessed) ? 'changed' : ''}
+                onChange={(e) => move('shop', sorted, e.target.value)}
+              >
+                {!shared && <option value="" disabled>Mixed</option>}
+                {choices.map((c) => <option key={c}>{c}</option>)}
+              </select>
+            </label>
+          ) : (
+            <span className="muted">Wrong category? Change it on any payment below. To move a whole shop, click it in the chart.</span>
+          )}
+          <p className="recat-status" role="status" aria-live="polite">
+            {status && (
+              <>
+                {status.text}{' '}
+                <button
+                  className="link"
+                  onClick={() => {
+                    status.undo?.();
+                    setStatus(null);
+                  }}
+                >
+                  Undo
+                </button>
+              </>
+            )}
+          </p>
+        </div>
+      )}
+
       <div className="table-wrap payments-list">
         <table>
           <thead>
             <tr>
               <th scope="col">Date</th>
               <th scope="col">{multiPayee ? 'Paid to / from' : 'Description'}</th>
-              <th scope="col">Method</th>
+              <th scope="col" className="method-col">Method</th>
+              {onRecategorize && <th scope="col" className="cat-col">Category</th>}
               <th scope="col" className="num">Amount</th>
             </tr>
           </thead>
           {months.map((m) => (
             <tbody key={m.key}>
               <tr className="month-row">
-                <th scope="rowgroup" colSpan={3}>{monthFmt.format(m.date)} · {m.items.length}×</th>
+                <th scope="rowgroup" colSpan={2}>{monthFmt.format(m.date)} · {m.items.length}×</th>
+                <td className="method-col" />
+                {onRecategorize && <td className="cat-col" />}
                 <td className="num">{fmt(m.total)}</td>
               </tr>
               {m.items.map((t) => (
@@ -389,8 +467,10 @@ function Payments({ selection, onClose, onOpenAll }) {
                     <span className={multiPayee ? 'sub' : ''} title={t.description}>
                       {multiPayee ? t.lines?.slice(2).join(' ') || '' : t.description}
                     </span>
+                    {onRecategorize && <span className="cat-inline">{picker(t)}</span>}
                   </td>
-                  <td className="muted nowrap">{CHANNELS[t.channel]}</td>
+                  <td className="muted nowrap method-col">{CHANNELS[t.channel]}</td>
+                  {onRecategorize && <td className="cat-col">{picker(t)}</td>}
                   <td className={`num ${t.amount > 0 ? 'in' : 'out'}`}>{fmt(Math.abs(t.amount))}</td>
                 </tr>
               ))}
@@ -398,7 +478,9 @@ function Payments({ selection, onClose, onOpenAll }) {
           ))}
           <tfoot>
             <tr>
-              <th scope="row" colSpan={3}>Total</th>
+              <th scope="row" colSpan={2}>Total</th>
+              <td className="method-col" />
+              {onRecategorize && <td className="cat-col" />}
               <td className="num">{fmt(total)}</td>
             </tr>
           </tfoot>

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { CHANNELS, CHANNEL_HINTS, INCOME_CATEGORIES, SPENDING_CATEGORIES, groupIncome, groupSpending } from './categorize.js';
+import { CHANNELS, CHANNEL_HINTS, INCOME_CATEGORIES, SPENDING_CATEGORIES, groupIncome, groupSpending, recategorize } from './categorize.js';
 import MoneyFlow from './MoneyFlow.jsx';
 
 const moneyFmt = new Intl.NumberFormat(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 });
@@ -12,6 +12,16 @@ const monthLabel = (key, f = monthFmt) => {
   const [y, m] = key.split('-').map(Number);
   return f.format(new Date(y, m - 1, 1));
 };
+
+function describeOverrides(overrides) {
+  const keys = Object.keys(overrides);
+  const payments = keys.filter((k) => k.startsWith('tx:')).length;
+  const names = keys.length - payments;
+  return [
+    names && `${names} ${names === 1 ? 'name' : 'names'}`,
+    payments && `${payments} single ${payments === 1 ? 'payment' : 'payments'}`,
+  ].filter(Boolean).join(' and ');
+}
 
 export default function Spending({ transactions, prefs, onPrefs, ownerName, onDrill }) {
   const [month, setMonth] = useState('all');
@@ -65,6 +75,11 @@ export default function Spending({ transactions, prefs, onPrefs, ownerName, onDr
         groupBy={flowBy}
         onGroupBy={setFlowBy}
         onDrill={(filter) => onDrill({ ...filter, month })}
+        onRecategorize={(change) => {
+          const before = overrides;
+          onPrefs((p) => ({ ...p, overrides: recategorize(p.overrides, change) }));
+          return () => onPrefs((p) => ({ ...p, overrides: before }));
+        }}
       />
 
       <section className="stats">
@@ -164,7 +179,7 @@ export default function Spending({ transactions, prefs, onPrefs, ownerName, onDr
         </fieldset>
         {Object.keys(overrides).length > 0 && (
           <p>
-            You’ve re-categorized {Object.keys(overrides).length} merchant(s).{' '}
+            You’ve re-categorized {describeOverrides(overrides)}.{' '}
             <button
               className="link"
               onClick={() => {
