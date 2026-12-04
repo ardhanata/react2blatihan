@@ -24,7 +24,32 @@ export const CATEGORIES = [
   'Other',
   'Between my accounts',
   'Savings & investment',
-  'Income',
+  ...['Salary & work income', 'Business travel reimbursement', 'Refunds', 'Interest', 'Other income'],
+];
+
+/** Categories for money coming in. */
+export const INCOME_CATEGORIES = [
+  'Salary & work income',
+  'Business travel reimbursement',
+  'Refunds',
+  'Interest',
+  'Other income',
+  'Between my accounts',
+  'Savings & investment',
+];
+
+/** Categories for money going out. */
+export const SPENDING_CATEGORIES = CATEGORIES.filter(
+  (c) => !INCOME_CATEGORIES.includes(c) || c === 'Between my accounts' || c === 'Savings & investment',
+);
+
+// Rules for money coming in, checked in order against the description and note.
+const INCOME_RULES = [
+  ['Interest', /^(bunga|interest|jasa giro)\b/i],
+  // perjalanan dinas, dinas luar ("DL Bogor 5 sd 7 Agst"), SPPD, travel claims
+  ['Business travel reimbursement', /\b(perjadin|perjalanan dinas|dinas luar|dl|sppd|spd|uang harian|uang transport|reimburse(ment)?|reimbursement|klaim|rampung|travel claim)\b/i],
+  ['Refunds', /\b(pengembalian|refund|cashback|cash back|retur|return|kelebihan|reversal|pembatalan|cancel)/i],
+  ['Salary & work income', /\b(gaji|salary|payroll|tunjangan|tukin|honor|honorarium|lembur|overtime|uang makan|insentif|incentive|bonus|thr|kegiatan|fee proyek|komisi|commission|span)\b/i],
 ];
 
 /** Categories left out of "spending" until the user says otherwise. */
@@ -105,6 +130,9 @@ const clean = (s) =>
 const titleCase = (s) =>
   s.toLowerCase().replace(/(^|[\s(./-])([a-z])/g, (m, a, b) => a + b.toUpperCase());
 
+const BANK_LINE =
+  /^(PT\.?\s*)?(BANK\s+)?(BCA|BRI|BNI|BSI|BTN|BJB|BPD\b.*|MANDIRI|CIMB( NIAGA)?|NIAGA|OCBC( NISP)?|NISP|PERMATA|DANAMON|JAGO|SEABANK|JENIUS|BTPN|MEGA|PANIN|MAYBANK|HSBC|UOB|DBS|KB BUKOPIN|BUKOPIN|MUAMALAT|SINARMAS|NEO ?COMMERCE|ALLO|BLU)(\s*\(PERSERO\).*)?$/i;
+
 const last4 = (s) => (s ? `…${s.slice(-4)}` : '');
 
 /**
@@ -120,7 +148,13 @@ function parseTransferLines(lines) {
     const to = rest.join(' ').match(/\bKE\s+(\d{4,})/i);
     return { channel: 'auto', merchant: `Auto transfer to account ${last4(to?.[1])}`.trim() };
   }
-  const body = rest.filter((l) => !/^(ke|dari|to|from)\s+\S+$/i.test(l)); // "Ke BRI" bank-only line
+  // Skip lines that only name the bank: "Ke BRI", "Dari BANK BNI", "OCBC NISP"
+  const bankOnly = (l) => {
+    const bare = l.replace(/^(ke|dari|to|from)\s+/i, '');
+    return !/\d/.test(l) && (BANK_LINE.test(bare) || (bare !== l && !/\s/.test(bare)));
+  };
+  let body = rest;
+  while (body.length > 1 && bankOnly(body[0])) body = body.slice(1);
   if (!body.length) return null;
   const name = clean(
     body[0]
@@ -253,11 +287,12 @@ export function guessCategory(description, parsed, amount, ownerName) {
   const { channel, merchant } = parsed;
   const text = `${merchant} ${description}`;
   if (amount > 0) {
-    if (ownerName && mentionsOwner(text, ownerName)) return 'Between my accounts';
     if (/investasi|investment/i.test(text)) return 'Savings & investment';
-    return 'Income';
+    for (const [category, re] of INCOME_RULES) if (re.test(description)) return category;
+    if (ownerName && mentionsOwner(text, ownerName)) return 'Between my accounts';
+    return 'Other income';
   }
-  if (/^Bunga|interest/i.test(description)) return 'Income';
+  if (/^Bunga|interest/i.test(description)) return 'Interest';
   if (channel === 'transfer' && ownerName && mentionsOwner(text, ownerName)) return 'Between my accounts';
   if (channel === 'card' || channel === 'cash' || channel === 'fee') return CHANNEL_DEFAULT[channel];
   if (channel === 'ewallet') return 'E-wallet top-up';
@@ -283,13 +318,48 @@ export function categorize(transactions, { ownerName = '', overrides = {} } = {}
     if (myPhone && phone && phone !== myPhone) {
       // Topping up someone else's wallet is sending them money.
       parsed = { ...parsed, merchant: `${parsed.wallet} to another number ${last4(phone)}` };
-      guessed = t.amount < 0 ? 'Transfers to others' : 'Income';
+      guessed = t.amount < 0 ? 'Transfers to others' : 'Other income';
+    }
+    if (t.amount > 0 && /^Payroll deduction/.test(parsed.merchant)) {
+      // Money back from a payroll cooperative (e.g. SHU dividends)
+      parsed = { ...parsed, merchant: parsed.merchant.replace('Payroll deduction:', 'From') };
     }
     const key = merchantKey(parsed.merchant);
     guessed ??= guessCategory(t.description, parsed, t.amount, ownerName);
-    const category = t.amount < 0 && overrides[key] ? overrides[key] : guessed;
+    if (guessed === 'Other income' && isRefundOf(t, transactions)) guessed = 'Refunds';
+    // Overrides for money in are stored under "in:" so a person you both pay and get paid by can differ.
+    const override = t.amount < 0 ? overrides[key] : overrides[`in:${key}`];
+    const category = override || guessed;
     return { ...t, channel: parsed.channel, merchant: parsed.merchant, merchantKey: key, category, guessed };
   });
+}
+
+/**
+ * True when money coming in exactly matches an earlier payment out (within 90 days)
+ * and isn't a round amount, which is what a refund looks like.
+ */
+function isRefundOf(t, all) {
+  const cents = Math.round(t.amount * 100);
+  if (cents % 100000 === 0) return false; // round thousands: too likely a coincidence
+  const limit = 90 * 24 * 3600 * 1000;
+  return all.some(
+    (o) => o.amount < 0 && Math.round(-o.amount * 100) === cents && t.date - o.date >= 0 && t.date - o.date <= limit,
+  );
+}
+
+/** Money in (optionally excluding categories) grouped by a field. */
+export function groupIncome(transactions, field, exclude = []) {
+  const groups = new Map();
+  for (const t of transactions) {
+    if (t.amount <= 0 || exclude.includes(t.category)) continue;
+    const key = t[field];
+    const g = groups.get(key) || { key, total: 0, count: 0, items: [] };
+    g.total += t.amount;
+    g.count++;
+    g.items.push(t);
+    groups.set(key, g);
+  }
+  return [...groups.values()].sort((a, b) => b.total - a.total);
 }
 
 /** Last 10 digits of a phone-based wallet number ("0812…", "893" + phone, …). */

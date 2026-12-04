@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { CATEGORIES, CHANNELS, CHANNEL_HINTS, groupSpending } from './categorize.js';
+import { CHANNELS, CHANNEL_HINTS, INCOME_CATEGORIES, SPENDING_CATEGORIES, groupIncome, groupSpending } from './categorize.js';
 import MoneyFlow from './MoneyFlow.jsx';
 
 const moneyFmt = new Intl.NumberFormat(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 });
@@ -36,6 +36,9 @@ export default function Spending({ transactions, prefs, onPrefs, ownerName, onDr
     return [...out.entries()];
   }, [inPeriod, notSpending]);
   const qris = byChannel.find((g) => g.key === 'qris');
+  const incomeByCategory = useMemo(() => groupIncome(inPeriod, 'category', ['Between my accounts', 'Savings & investment']), [inPeriod]);
+  const work = incomeByCategory.find((g) => g.key === 'Salary & work income');
+  const travel = incomeByCategory.find((g) => g.key === 'Business travel reimbursement');
 
   const setOverride = (key, category, guessed) => {
     const next = { ...overrides };
@@ -72,6 +75,13 @@ export default function Spending({ transactions, prefs, onPrefs, ownerName, onDr
         {byCategory[0] && (
           <Tile label="Biggest category" value={byCategory[0].key} note={`${fmt(byCategory[0].total)} · ${pct(byCategory[0].total, total)}`} small />
         )}
+ {work && (
+          <Tile
+            label="Salary & work income"
+            value={fmt(work.total)}
+            note={travel ? `+ ${fmt(travel.total)} travel reimbursed` : `${work.count} payments`}
+          />
+        )}
         {qris && <Tile label="Paid by QRIS" value={fmt(qris.total)} note={`${qris.count} payments · ${pct(qris.total, total)}`} />}
       </section>
       {excluded.length > 0 && (
@@ -103,6 +113,13 @@ export default function Spending({ transactions, prefs, onPrefs, ownerName, onDr
         </section>
       </div>
 
+      <MoneyIn
+        transactions={inPeriod}
+        byCategory={incomeByCategory}
+        onOverride={(key, category, guessed) => setOverride(`in:${key}`, category, guessed)}
+        onDrill={(filter) => onDrill({ ...filter, month, direction: 'in' })}
+      />
+
       <Merchants groups={byMerchant} total={total} onOverride={setOverride} onDrill={(merchant) => onDrill({ merchant, month })} />
 
       {month === 'all' && months.length > 1 && <MonthByCategory transactions={transactions} months={months} notSpending={notSpending} />}
@@ -126,7 +143,7 @@ export default function Spending({ transactions, prefs, onPrefs, ownerName, onDr
         <fieldset>
           <legend>Count as spending</legend>
           <div className="checks">
-            {CATEGORIES.filter((c) => c !== 'Income').map((c) => (
+            {SPENDING_CATEGORIES.map((c) => (
               <label key={c}>
                 <input
                   type="checkbox"
@@ -236,6 +253,75 @@ function BarList({ groups, total, label, onDrill, expand, hints = {} }) {
   );
 }
 
+function MoneyIn({ transactions, byCategory, onOverride, onDrill }) {
+  const payers = useMemo(() => groupIncome(transactions, 'merchantKey'), [transactions]);
+  const [showAll, setShowAll] = useState(false);
+  if (!payers.length) return null;
+  const total = payers.reduce((s, g) => s + g.total, 0);
+  const shown = showAll ? payers : payers.slice(0, 12);
+  return (
+    <section className="panel">
+      <h2>Money In</h2>
+      <p className="hint">
+        Sorted by the note on each payment: salary and allowances, business travel (perjadin, dinas
+        luar), refunds and interest. Change the type for a payer if it’s wrong; the app remembers it.
+      </p>
+      <ul className="chips">
+        {byCategory.map((g) => (
+          <li key={g.key}>
+            <button className="chip-button" onClick={() => onDrill({ category: g.key })}>
+              {g.key} <strong>{fmt(g.total)}</strong>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <div className="table-wrap">
+        <table className="merchants">
+          <thead>
+            <tr>
+              <th>From</th>
+              <th className="num">Times</th>
+              <th className="num">Total</th>
+              <th className="num">Share</th>
+              <th>Type</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((g) => {
+              const t = g.items[0];
+              const mixed = new Set(g.items.map((i) => i.category)).size > 1;
+              return (
+                <tr key={g.key}>
+                  <td><button className="link left" onClick={() => onDrill({ merchant: g.key })}>{t.merchant}</button></td>
+                  <td className="num">{g.count}</td>
+                  <td className="num">{fmt(g.total)}</td>
+                  <td className="num muted">{pct(g.total, total)}</td>
+                  <td>
+                    <select
+                      aria-label={`Type of money from ${t.merchant}`}
+                      value={mixed ? '' : t.category}
+                      className={t.category !== t.guessed ? 'changed' : ''}
+                      onChange={(e) => onOverride(g.key, e.target.value, mixed ? null : t.guessed)}
+                    >
+                      {mixed && <option value="" disabled>Mixed (by note)</option>}
+                      {INCOME_CATEGORIES.map((c) => <option key={c}>{c}</option>)}
+                    </select>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {payers.length > 12 && (
+        <button className="link" onClick={() => setShowAll(!showAll)}>
+          {showAll ? 'Show Top 12' : `Show All ${payers.length}`}
+        </button>
+      )}
+    </section>
+  );
+}
+
 function Merchants({ groups, total, onOverride, onDrill }) {
   const [query, setQuery] = useState('');
   const [channel, setChannel] = useState('all');
@@ -289,7 +375,7 @@ function Merchants({ groups, total, onOverride, onDrill }) {
                       className={t.category !== t.guessed ? 'changed' : ''}
                       onChange={(e) => onOverride(g.key, e.target.value, t.guessed)}
                     >
-                      {CATEGORIES.filter((c) => c !== 'Income').map((c) => <option key={c}>{c}</option>)}
+                      {SPENDING_CATEGORIES.map((c) => <option key={c}>{c}</option>)}
                     </select>
                   </td>
                 </tr>

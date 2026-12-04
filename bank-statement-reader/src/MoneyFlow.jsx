@@ -116,6 +116,7 @@ export default function MoneyFlow({ transactions, notSpending, groupBy, onGroupB
 
   const activate = (node) => {
     if (!onDrill) return;
+    if (node.kind === 'source' && node.groupKey) onDrill({ category: node.groupKey, direction: 'in' });
     if (node.kind === 'target' && node.items.length) setFocus(focus === node.id ? null : node.id);
     if (node.kind === 'detail') {
       if (node.merchantKey) onDrill({ merchant: node.merchantKey });
@@ -144,7 +145,7 @@ export default function MoneyFlow({ transactions, notSpending, groupBy, onGroupB
     const hint =
       onDrill && node.kind === 'target' && node.items.length
         ? `\n${flow.focus === node.id ? 'Click to close' : 'Click to see shops & people'}`
-        : onDrill && node.kind === 'detail'
+        : onDrill && (node.kind === 'detail' || (node.kind === 'source' && node.groupKey))
           ? '\nClick to see transactions'
           : '';
     return `${node.label}\n${fmt(node.value)} · ${share}${extra}${hint}`;
@@ -164,7 +165,9 @@ export default function MoneyFlow({ transactions, notSpending, groupBy, onGroupB
         <div>
           <h2 id="flow-title">{title}</h2>
           <p className="hint">
-            {onDrill ? 'Click a box on the right to follow the money to shops and people.' : 'Example with a fictional statement.'}
+            {onDrill
+              ? 'Click a box on the right to follow the money to shops and people, or on the left to see that income.'
+              : 'Example with a fictional statement.'}
           </p>
         </div>
         <div className="flow-controls">
@@ -207,7 +210,8 @@ export default function MoneyFlow({ transactions, notSpending, groupBy, onGroupB
               </g>
               <g className="nodes">
                 {layout.nodes.map((n) => {
-                  const interactive = onDrill && (n.kind === 'detail' || (n.kind === 'target' && n.items.length > 0));
+                  const interactive =
+                    onDrill && (n.kind === 'detail' || (n.kind === 'target' && n.items.length > 0) || (n.kind === 'source' && !!n.groupKey));
                   const labelLeft = n.kind === 'source' || (n.kind === 'target' && layout.columns === 4 && n.id !== flow.focus);
                   const labelRight = !labelLeft && n.kind !== 'account';
                   const x = labelLeft ? n.x0 - 8 : n.x1 + 8;

@@ -447,7 +447,7 @@ function Results({ transactions, fileName, prefs, onPrefs, detectedOwner }) {
 
   function showTransactions(filter) {
     setQuery('');
-    setDirection('out');
+    setDirection(filter.direction || 'out');
     setMonth(filter.month || 'all');
     setCategory(filter.category || 'all');
     setDrill(filter.channel ? { channel: filter.channel } : filter.merchant ? { merchant: filter.merchant } : null);

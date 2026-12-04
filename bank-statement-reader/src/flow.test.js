@@ -24,7 +24,7 @@ describe('buildFlow', () => {
     expect(flowsInto(flow, 'acct')).toBe(12000000);
     expect(flowsOutOf(flow, 'acct')).toBe(12000000);
     expect(flow.nodes.map((n) => n.label)).toEqual([
-      'PT. MAJU JAYA GAJI',
+      'Salary & work income',
       'From my other accounts',
       'Your account',
       'Online shopping',

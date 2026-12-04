@@ -36,6 +36,9 @@ describe('parseDescription with separate lines', () => {
     ['Transfer ke Bank lain\nBSI 1400000/SITI AMINAH 900357100224400100', 'transfer', 'SITI AMINAH'],
     ['Transfer antar Mandiri\nDARI KLINIK SEHAT\nPengembalian deposit', 'transfer', 'KLINIK SEHAT'],
     ['Transfer otomatis\nDARI 1110001234567 KE 1110007654321', 'auto', 'Auto transfer to account …4321'],
+    ['Transfer dari\nBANK BNI\nSITI AMINAH 1234567890', 'transfer', 'SITI AMINAH'],
+    ['Transfer BI Fast\nDari BANK BNI\nSITI AMINAH 1234567890', 'transfer', 'SITI AMINAH'],
+    ['Transfer dari\nOCBC NISP\nTOKO DIGITAL 1234567890\n-', 'transfer', 'TOKO DIGITAL'],
   ])('%s', (raw, channel, merchant) => {
     expect(parseDescription(raw.replace(/\n/g, ' '), lines(raw))).toMatchObject({ channel, merchant });
   });
@@ -87,7 +90,48 @@ describe('categorize', () => {
       tx('Transfer BI Fast Dari BCA ANDI WIJAYA KUSUM 2302866296', 4000000),
       tx('Transfer dari PT. MAJU JAYA GAJI', 9000000),
     ]);
-    expect(out.map((t) => t.category)).toEqual(['Between my accounts', 'Transfers to others', 'Between my accounts', 'Income']);
+    expect(out.map((t) => t.category)).toEqual(['Between my accounts', 'Transfers to others', 'Between my accounts', 'Salary & work income']);
+  });
+
+  it('sorts money in by what it was for', () => {
+    const lines = (t, raw) => ({ ...t, lines: raw.split('\n') });
+    const out = run([
+      lines(tx('Transfer dari BANK MANDIRI KAS NEGARA 1234567890 Pembayaran tunjangan kinerja bulan Mei', 18000000),
+        'Transfer dari BANK MANDIRI\nKAS NEGARA 1234567890\nPembayaran tunjangan kinerja bulan Mei'),
+      lines(tx('Transfer dari BANK MANDIRI BUDI SANTOSO 1234567890 DL Bogor 5 sd 7 Agst', 1414500),
+        'Transfer dari BANK MANDIRI\nBUDI SANTOSO 1234567890\nDL Bogor 5 sd 7 Agst'),
+      tx('Transfer dari BANK BRI BENDAHARA 1234567890 Perjadin Pelatihan Cloud', 1189500),
+      tx('Transfer antar Mandiri DARI RS SEHAT Pengembalian Kelebihan DEPOSIT', 4317300),
+      tx('Bunga rekening', 5211),
+      tx('Transfer dari BANK BNI SITI AMINAH 1234567890', 2000000),
+    ]);
+    expect(out.map((t) => t.category)).toEqual([
+      'Salary & work income',
+      'Business travel reimbursement',
+      'Business travel reimbursement',
+      'Refunds',
+      'Interest',
+      'Other income',
+    ]);
+  });
+
+  it('spots refunds that match an earlier payment', () => {
+    const out = run([
+      { ...tx('Pembayaran GAPURA 8757000000000000', -1392795), date: new Date(2026, 8, 1) },
+      { ...tx('Transfer dari BANK OCBC TOKO DIGITAL 1234567890', 1392795), date: new Date(2026, 8, 11) },
+      { ...tx('Transfer dari BANK BNI SITI AMINAH 1234567890', 50000), date: new Date(2026, 8, 12) },
+      { ...tx('Pembayaran QR ke WARUNG BU SRI 609224202445', -50000), date: new Date(2026, 8, 2) },
+    ]);
+    expect(out.map((t) => t.category)).toEqual(['Online payment (unknown shop)', 'Refunds', 'Other income', 'Food & drink']);
+  });
+
+  it('keeps separate overrides for money in and money out', () => {
+    const list = [
+      tx('Transfer BI Fast Ke BRI SITI AMINAH 78401003238507', -2000000),
+      tx('Transfer BI Fast Dari BRI SITI AMINAH 78401003238507', 3000000),
+    ];
+    const out = run(list, { overrides: { 'in:SITI AMINAH': 'Salary & work income' } });
+    expect(out.map((t) => t.category)).toEqual(['Transfers to others', 'Salary & work income']);
   });
 
   it('applies user overrides to money out only', () => {

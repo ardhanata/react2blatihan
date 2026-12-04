@@ -1,9 +1,9 @@
 // Builds the nodes and links of the money-flow (Sankey) diagram:
 //   where money came from  →  the account  →  where it went  (→ shops, when one is opened)
-import { CHANNELS, groupSpending } from './categorize.js';
+import { CHANNELS, groupIncome, groupSpending } from './categorize.js';
 
 const ACCOUNT = 'acct';
-const MAX_SOURCES = 4;
+const MAX_SOURCES = 6;
 const MAX_TARGETS = 8;
 const MAX_DETAILS = 6;
 
@@ -38,25 +38,17 @@ export function buildFlow(transactions, { notSpending, groupBy = 'category', foc
   const add = (node) => nodes.push({ value: 0, ...node });
 
   // ---- Money in
+  // Grouped by income type; money from your own accounts and investments comes last, in grey.
   const incoming = transactions.filter((t) => t.amount > 0);
-  const fromOwn = incoming.filter((t) => t.category === 'Between my accounts');
-  const fromInvest = incoming.filter((t) => t.category === 'Savings & investment');
-  const income = incoming.filter((t) => !fromOwn.includes(t) && !fromInvest.includes(t));
-  const incomeGroups = [...groupBy_(income, 'merchantKey').values()]
-    .map((items) => ({ key: items[0].merchantKey, label: items[0].merchant, total: sum(items), count: items.length, items }))
-    .sort((a, b) => b.total - a.total);
-  const sources = topWithRest(incomeGroups, MAX_SOURCES, 'Other income');
+  const MOVED = { 'Between my accounts': 'From my other accounts', 'Savings & investment': 'From investments' };
+  const income = groupIncome(incoming, 'category', Object.keys(MOVED)).map((g) => ({ ...g, label: g.key }));
+  const sources = [
+    ...topWithRest(income, MAX_SOURCES, 'More income'),
+    ...groupIncome(incoming, 'category').filter((g) => MOVED[g.key]).map((g) => ({ ...g, label: MOVED[g.key], muted: true })),
+  ];
   for (const g of sources) {
-    add({ id: `src:${g.key}`, label: g.label, kind: 'source', items: g.items, folded: g.folded });
+    add({ id: `src:${g.key}`, label: g.label, kind: 'source', items: g.items, folded: g.folded, muted: g.muted, groupKey: g.folded ? null : g.key });
     links.push({ source: `src:${g.key}`, target: ACCOUNT, value: g.total, kind: 'in' });
-  }
-  if (fromOwn.length) {
-    add({ id: 'src:own', label: 'From my other accounts', kind: 'source', items: fromOwn, muted: true });
-    links.push({ source: 'src:own', target: ACCOUNT, value: sum(fromOwn), kind: 'in' });
-  }
-  if (fromInvest.length) {
-    add({ id: 'src:invest', label: 'From investments', kind: 'source', items: fromInvest, muted: true });
-    links.push({ source: 'src:invest', target: ACCOUNT, value: sum(fromInvest), kind: 'in' });
   }
 
   // ---- Money out
@@ -105,13 +97,4 @@ export function buildFlow(transactions, { notSpending, groupBy = 'category', foc
   }
 
   return { nodes, links, totalIn, totalOut, focus: opened ? opened.id : null };
-}
-
-function groupBy_(list, field) {
-  const map = new Map();
-  for (const t of list) {
-    if (!map.has(t[field])) map.set(t[field], []);
-    map.get(t[field]).push(t);
-  }
-  return map;
 }
