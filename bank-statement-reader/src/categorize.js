@@ -529,3 +529,45 @@ export function groupBySubcategory(transactions, { direction = 'out', exclude = 
     totalCount: labeledCount + unlabeled.count,
   };
 }
+
+/**
+ * Puts spending and earning side by side for each Category 2 label.
+ * out / inn: results of groupBySubcategory for 'out' and 'in'.
+ * Rows are ordered by how much money moved under the label (spent + earned).
+ */
+export function combineSubcategories(out, inn) {
+  const rows = new Map();
+  const row = (key) => {
+    if (!rows.has(key)) rows.set(key, { key, spent: 0, spentCount: 0, earned: 0, earnedCount: 0, merchants: [] });
+    return rows.get(key);
+  };
+  for (const g of out.labeled) {
+    Object.assign(row(g.key), { spent: g.total, spentCount: g.count });
+    row(g.key).merchants.push(...g.merchants);
+  }
+  for (const g of inn.labeled) {
+    Object.assign(row(g.key), { earned: g.total, earnedCount: g.count });
+    for (const m of g.merchants) if (!row(g.key).merchants.includes(m)) row(g.key).merchants.push(m);
+  }
+  const list = [...rows.values()]
+    .map((r) => ({ ...r, net: r.earned - r.spent }))
+    .sort((a, b) => b.spent + b.earned - (a.spent + a.earned) || a.key.localeCompare(b.key));
+  const sum = (f) => list.reduce((t, r) => t + f(r), 0);
+  const unlabeled = {
+    spent: out.unlabeled.total,
+    spentCount: out.unlabeled.count,
+    earned: inn.unlabeled.total,
+    earnedCount: inn.unlabeled.count,
+  };
+  const labeledSpent = sum((r) => r.spent);
+  const labeledEarned = sum((r) => r.earned);
+  return {
+    rows: list,
+    unlabeled,
+    labeledSpent,
+    labeledEarned,
+    labeledNet: labeledEarned - labeledSpent,
+    totalSpent: labeledSpent + unlabeled.spent,
+    totalEarned: labeledEarned + unlabeled.earned,
+  };
+}

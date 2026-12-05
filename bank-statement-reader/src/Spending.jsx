@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { CHANNELS, CHANNEL_HINTS, INCOME_CATEGORIES, SPENDING_CATEGORIES, groupBySubcategory, groupIncome, groupSpending, recategorize, setSubcategory } from './categorize.js';
+import { CHANNELS, CHANNEL_HINTS, INCOME_CATEGORIES, SPENDING_CATEGORIES, combineSubcategories, groupBySubcategory, groupIncome, groupSpending, recategorize, setSubcategory } from './categorize.js';
 import MoneyFlow from './MoneyFlow.jsx';
 
 const moneyFmt = new Intl.NumberFormat(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 });
@@ -36,7 +36,7 @@ export default function Spending({
   const [month, setMonth] = useState('all');
   const [flowBy, setFlowBy] = useState('category');
   const [localSection, setLocalSection] = useState('flow');
-  const [c2Direction, setC2Direction] = useState('out');
+  const [c2Direction, setC2Direction] = useState('all');
   const [undo, setUndo] = useState(null); // categories before the last reset
   const [undoSub, setUndoSub] = useState(null); // category 2 labels before the last reset
   const cardRefs = useRef({});
@@ -80,7 +80,8 @@ export default function Spending({
     () => groupBySubcategory(inPeriod, { direction: 'in', exclude: ['Between my accounts', 'Savings & investment'] }),
     [inPeriod],
   );
-  const c2Labels = c2Out.labeled.length + c2In.labeled.length;
+  const c2Labels = new Set([...c2Out.labeled, ...c2In.labeled].map((g) => g.key)).size;
+  const c2Both = useMemo(() => combineSubcategories(c2Out, c2In), [c2Out, c2In]);
 
   const setOverride = (key, category, guessed) => {
     const next = { ...overrides };
@@ -298,12 +299,13 @@ export default function Spending({
           <Category2Summary
             direction={c2Direction}
             onDirection={setC2Direction}
-            summary={c2Direction === 'out' ? c2Out : c2In}
-            otherCount={(c2Direction === 'out' ? c2In : c2Out).labeled.length}
-            onDrill={(label) =>
+            summary={c2Direction === 'in' ? c2In : c2Out}
+            both={c2Both}
+            otherCount={(c2Direction === 'in' ? c2Out : c2In).labeled.length}
+            onDrill={(label, direction = c2Direction) =>
               onDrill({
                 category2: label === '' ? '__unlabeled' : label,
-                direction: c2Direction,
+                direction,
                 month,
               })
             }
@@ -419,7 +421,131 @@ export default function Spending({
   );
 }
 
-function Category2Summary({ direction, onDirection, summary, onDrill, otherCount }) {
+function C2Toggle({ direction, onDirection }) {
+  return (
+    <div className="segmented" role="group" aria-label="Category 2 view">
+      {[['all', 'Summary'], ['out', 'Spending'], ['in', 'Earning']].map(([v, l]) => (
+        <button key={v} aria-pressed={direction === v} onClick={() => onDirection(v)}>{l}</button>
+      ))}
+    </div>
+  );
+}
+
+/** What was spent and what was earned under each Category 2 label, side by side. */
+function Category2Overview({ direction, onDirection, both, onDrill }) {
+  const { rows, unlabeled, labeledSpent, labeledEarned, labeledNet, totalSpent, totalEarned } = both;
+  const hasUnlabeled = unlabeled.spentCount + unlabeled.earnedCount > 0;
+  const netClass = (n) => (n > 0 ? 'in' : n < 0 ? 'out' : '');
+  const signed = (n) => (n > 0 ? '+' : n < 0 ? '−' : '') + fmt(Math.abs(n));
+  // A zero is shown as a dash and can't be opened.
+  const amount = (n, count, onClick, label, tone) =>
+    n ? (
+      <>
+        <button className={`link ${tone}`} onClick={onClick} aria-label={`${label}: ${fmt(n)} in ${count} payments`}>
+          {fmt(n)}
+        </button>
+        <span className="c2-count" aria-hidden="true">{count}×</span>
+      </>
+    ) : (
+      <span className="muted" aria-label={`${label}: none`}>–</span>
+    );
+
+  return (
+    <section className="panel c2-summary">
+      <div className="c2-head">
+        <div>
+          <h2>What you spent and earned by label</h2>
+          <p className="hint">
+            Each Category 2 label you typed, with the money that went out and came in under it. Select an
+            amount to list those payments.
+          </p>
+        </div>
+        <C2Toggle direction={direction} onDirection={onDirection} />
+      </div>
+
+      {rows.length === 0 ? (
+        <div className="c2-empty">
+          <p>No payment has a Category 2 label yet.</p>
+          <p className="hint">
+            Open Money flow, pick a shop or an income source, and type a purpose such as the item or project in
+            the Category 2 column. It appears here as soon as you press Enter.
+          </p>
+        </div>
+      ) : (
+        <>
+          <dl className="c2-totals">
+            <div>
+              <dt>Spent on labels</dt>
+              <dd className="out">{fmt(labeledSpent)}</dd>
+            </div>
+            <div>
+              <dt>Earned from labels</dt>
+              <dd className="in">{fmt(labeledEarned)}</dd>
+            </div>
+            <div>
+              <dt>Net of labels</dt>
+              <dd className={netClass(labeledNet)}>{signed(labeledNet)}</dd>
+            </div>
+          </dl>
+
+          <div className="table-wrap">
+            <table className="c2-table cards">
+              <caption className="sr-only">Spending and earning for each Category 2 label</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Label</th>
+                  <th scope="col" className="num">Spent</th>
+                  <th scope="col" className="num">Earned</th>
+                  <th scope="col" className="num">Net</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.key}>
+                    <th scope="row">
+                      <span className="c2-label">{r.key}</span>
+                      <span className="c2-merchants">
+                        {r.merchants.slice(0, 3).join(', ')}{r.merchants.length > 3 ? ` +${r.merchants.length - 3}` : ''}
+                      </span>
+                    </th>
+                    <td className="num" data-label="Spent">{amount(r.spent, r.spentCount, () => onDrill(r.key, 'out'), `Spent on ${r.key}`, 'out')}</td>
+                    <td className="num" data-label="Earned">{amount(r.earned, r.earnedCount, () => onDrill(r.key, 'in'), `Earned from ${r.key}`, 'in')}</td>
+                    <td className={`num ${netClass(r.net)}`} data-label="Net">{signed(r.net)}</td>
+                  </tr>
+                ))}
+                {hasUnlabeled && (
+                  <tr className="unlabeled">
+                    <th scope="row">
+                      <span className="c2-label">Unlabeled</span>
+                      <span className="c2-merchants">No Category 2 yet. Select an amount to label these.</span>
+                    </th>
+                    <td className="num" data-label="Spent">{amount(unlabeled.spent, unlabeled.spentCount, () => onDrill('', 'out'), 'Unlabeled spending', 'out')}</td>
+                    <td className="num" data-label="Earned">{amount(unlabeled.earned, unlabeled.earnedCount, () => onDrill('', 'in'), 'Unlabeled earning', 'in')}</td>
+                    <td className="num muted" data-label="Net">{signed(unlabeled.earned - unlabeled.spent)}</td>
+                  </tr>
+                )}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <th scope="row">All payments</th>
+                  <td className="num out" data-label="Spent">{fmt(totalSpent)}</td>
+                  <td className="num in" data-label="Earned">{fmt(totalEarned)}</td>
+                  <td className={`num ${netClass(totalEarned - totalSpent)}`} data-label="Net">{signed(totalEarned - totalSpent)}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+          <p className="hint">
+            Not counted: moves between your own accounts and savings, unless you labeled them.
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
+function Category2Summary({ direction, onDirection, summary, both, onDrill, otherCount }) {
+  if (direction === 'all') return <Category2Overview direction={direction} onDirection={onDirection} both={both} onDrill={onDrill} />;
   const isOut = direction === 'out';
   const verb = isOut ? 'spent' : 'earned';
   const { labeled, unlabeled, labeledTotal, grandTotal, totalCount } = summary;
@@ -435,11 +561,7 @@ function Category2Summary({ direction, onDirection, summary, onDrill, otherCount
             Totals grouped by the Category 2 labels you typed. Select a row to list its payments.
           </p>
         </div>
-        <div className="segmented" role="group" aria-label="Category 2 direction">
-          {[['out', 'Spending'], ['in', 'Earning']].map(([v, l]) => (
-            <button key={v} aria-pressed={direction === v} onClick={() => onDirection(v)}>{l}</button>
-          ))}
-        </div>
+        <C2Toggle direction={direction} onDirection={onDirection} />
       </div>
 
       {labeled.length === 0 ? (

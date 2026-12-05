@@ -46,6 +46,15 @@ category picker full width, and form fields use 16px text so iOS doesn't zoom in
 and draws the SVG. It has a table view, keyboard access to every clickable box, and
 tooltips on hover and focus.
 
+## Category 2 labels
+
+Type a purpose (an item, a project) in the Category 2 column of any payment list under the
+money flow. The **Category 2** card then opens a summary with **what you spent and what you
+earned under each label**, side by side with the net, plus an *Unlabeled* row and a total for
+all payments. Select an amount to list exactly those payments. Spending and Earning switch to
+the detailed bars for one direction. Moves between your own accounts and savings are left out
+unless you labeled them.
+
 ## Design grid
 
 All spacing, sizes and radii follow a 4px grid. The tokens live at the top of

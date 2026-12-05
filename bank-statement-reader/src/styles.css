@@ -794,6 +794,17 @@ table.raw td:first-child { color: var(--ink-secondary); }
 .c2-totals dd.in { color: var(--in); }
 .c2-totals dd.out { color: var(--out); }
 .c2-list { max-height: 56vh; overflow: auto; }
+.c2-table th[scope='row'] { text-align: left; font-weight: 500; color: var(--ink); text-transform: none; letter-spacing: 0; font-size: 14px; position: static; }
+.c2-table thead th { position: static; }
+.c2-label { display: block; }
+.c2-table .c2-merchants { display: block; font-weight: 400; }
+.c2-table .c2-count { margin-left: 4px; font-size: 12px; color: var(--ink-secondary); }
+.c2-table button.link.in, .c2-table td.in { color: var(--in); }
+.c2-table button.link.out, .c2-table td.out { color: var(--out); }
+.c2-table tfoot th, .c2-table tfoot td { font-weight: 600; border-top: 2px solid var(--line); }
+.c2-table tr.unlabeled th, .c2-table tr.unlabeled td { background: var(--tint-light); }
+.c2-table tbody th, .c2-table tfoot th { background: transparent; }
+.c2-table + .hint, .table-wrap + .hint { margin-top: 12px; }
 .c2-merchants { display: block; font-size: 12px; font-weight: 400; color: var(--ink-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .barrow.unlabeled .barrow-bar { background: var(--slate); }
 .barrow.unlabeled .barrow-label { color: var(--ink-secondary); }
@@ -802,6 +813,16 @@ table.raw td:first-child { color: var(--ink-secondary); }
 .c2-empty .hint { margin: 0; }
 @media (max-width: 640px) {
   .c2-list { max-height: none; }
+  .c2-table.cards tr { grid-template-columns: repeat(3, 1fr); column-gap: 12px; }
+  .c2-table.cards th[scope='row'] { grid-column: 1 / -1; padding: 0 0 4px; border: 0; }
+  .c2-table.cards td { display: flex; flex-direction: column; align-items: flex-start; text-align: left; white-space: normal; }
+  .c2-table.cards td::before { content: attr(data-label); font-size: 12px; color: var(--ink-secondary); }
+  .c2-table.cards td .c2-count { display: block; margin: 0; }
+  .c2-table.cards tbody td[data-label='Net']::before { margin-bottom: 8px; } /* lines the value up with the 36px amount buttons */
+  .c2-table.cards tr.unlabeled { background: var(--tint-light); padding: 12px; }
+  .c2-table.cards tr.unlabeled th, .c2-table.cards tr.unlabeled td { background: transparent; }
+  .c2-table.cards tfoot tr { border-top: 2px solid var(--line); }
+  .c2-table.cards tfoot th, .c2-table.cards tfoot td { border-top: 0; }
   .c2-head .segmented { width: 100%; }
   .c2-head .segmented button { flex: 1; min-height: 44px; }
 }

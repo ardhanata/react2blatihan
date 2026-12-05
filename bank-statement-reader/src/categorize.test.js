@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseDescription, categorize, applySubcategories, groupSpending, groupBySubcategory, mentionsOwner, recategorize, setSubcategory, listSubcategories, txKey, DEFAULT_NOT_SPENDING } from './categorize.js';
+import { parseDescription, categorize, applySubcategories, groupSpending, groupBySubcategory, combineSubcategories, mentionsOwner, recategorize, setSubcategory, listSubcategories, txKey, DEFAULT_NOT_SPENDING } from './categorize.js';
 import { detectAccountName } from './parser.js';
 
 describe('parseDescription', () => {
@@ -252,5 +252,30 @@ describe('recategorize from the money flow', () => {
     const inSummary = groupBySubcategory(tagged, { direction: 'in', exclude: DEFAULT_NOT_SPENDING });
     expect(inSummary.labeled.map((g) => [g.key, g.total, g.count])).toEqual([['Client project', 2500000, 1]]);
     expect(inSummary.unlabeled).toMatchObject({ total: 1000000, count: 1 });
+
+    // Both directions side by side
+    const both = combineSubcategories(outSummary, inSummary);
+    expect(both.rows.map((r) => [r.key, r.spent, r.earned, r.net])).toEqual([
+      ['Client project', 0, 2500000, 2500000],
+      ['Office supplies', 140000, 0, -140000],
+    ]);
+    expect(both.unlabeled).toMatchObject({ spent: 45000, earned: 1000000 });
+    expect(both).toMatchObject({ labeledSpent: 140000, labeledEarned: 2500000, labeledNet: 2360000, totalSpent: 185000, totalEarned: 3500000 });
+  });
+
+  it('puts one label that has both spending and earning on a single row', () => {
+    const base = categorize([
+      tx(1, 3, 'Pembayaran QR ke Shopee Indonesia 609400000001', -100000),
+      tx(2, 9, 'Transfer dari PT. MAJU JAYA Refund proyek', 30000),
+    ]);
+    const subs = setSubcategory(setSubcategory({}, { items: [base[0]], category2: 'Project X' }), { items: [base[1]], category2: 'Project X' });
+    const tagged = applySubcategories(base, subs);
+    const both = combineSubcategories(
+      groupBySubcategory(tagged, { direction: 'out' }),
+      groupBySubcategory(tagged, { direction: 'in' }),
+    );
+    expect(both.rows).toHaveLength(1);
+    expect(both.rows[0]).toMatchObject({ key: 'Project X', spent: 100000, spentCount: 1, earned: 30000, earnedCount: 1, net: -70000 });
+    expect(both.rows[0].merchants).toContain('Shopee Indonesia');
   });
 });
