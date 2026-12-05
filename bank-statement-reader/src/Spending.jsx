@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { CHANNELS, CHANNEL_HINTS, INCOME_CATEGORIES, SPENDING_CATEGORIES, combineSubcategories, groupBySubcategory, groupIncome, groupSpending, recategorize, setSubcategory } from './categorize.js';
+import { CHANNELS, CHANNEL_HINTS, INCOME_CATEGORIES, SPENDING_CATEGORIES, combineSubcategories, filterSubcategories, groupBySubcategory, groupIncome, groupSpending, recategorize, setSubcategory } from './categorize.js';
 import MoneyFlow from './MoneyFlow.jsx';
 
 const moneyFmt = new Intl.NumberFormat(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 });
@@ -38,6 +38,8 @@ export default function Spending({
   const [localSection, setLocalSection] = useState('flow');
   const [c2Direction, setC2Direction] = useState('all');
   const [c2ShowUnlabeled, setC2ShowUnlabeled] = useState(false);
+  const [c2Query, setC2Query] = useState('');
+  const [c2Sort, setC2Sort] = useState('activity');
   const [undo, setUndo] = useState(null); // categories before the last reset
   const [undoSub, setUndoSub] = useState(null); // category 2 labels before the last reset
   const cardRefs = useRef({});
@@ -82,7 +84,10 @@ export default function Spending({
     [inPeriod],
   );
   const c2Labels = new Set([...c2Out.labeled, ...c2In.labeled].map((g) => g.key)).size;
-  const c2Both = useMemo(() => combineSubcategories(c2Out, c2In), [c2Out, c2In]);
+  // The label filter applies to all three Category 2 views.
+  const c2OutShown = useMemo(() => filterSubcategories(c2Out, c2Query), [c2Out, c2Query]);
+  const c2InShown = useMemo(() => filterSubcategories(c2In, c2Query), [c2In, c2Query]);
+  const c2Both = useMemo(() => combineSubcategories(c2OutShown, c2InShown), [c2OutShown, c2InShown]);
 
   const setOverride = (key, category, guessed) => {
     const next = { ...overrides };
@@ -300,7 +305,12 @@ export default function Spending({
           <Category2Summary
             direction={c2Direction}
             onDirection={setC2Direction}
-            summary={c2Direction === 'in' ? c2In : c2Out}
+            summary={c2Direction === 'in' ? c2InShown : c2OutShown}
+            query={c2Query}
+            onQuery={setC2Query}
+            sort={c2Sort}
+            onSort={setC2Sort}
+            labelCount={c2Direction === 'in' ? c2In.labeled.length : c2Direction === 'out' ? c2Out.labeled.length : c2Labels}
             both={c2Both}
             showUnlabeled={c2ShowUnlabeled}
             onShowUnlabeled={setC2ShowUnlabeled}
@@ -424,6 +434,52 @@ export default function Spending({
   );
 }
 
+/** Search (and, in the summary, sort) for when there are many Category 2 labels. */
+function C2Filter({ query, onQuery, sort, onSort, shown, total, showSort }) {
+  const filtering = query.trim() !== '';
+  return (
+    <div className="c2-filter">
+      <div className="toolbar">
+        <label className="field-inline search-field">
+          <span className="sr-only">Filter labels</span>
+          <input
+            type="search"
+            name="c2Query"
+            autoComplete="off"
+            placeholder="Filter labels or shops…"
+            value={query}
+            onChange={(e) => onQuery(e.target.value)}
+          />
+        </label>
+        {showSort && (
+          <label className="field-inline">
+            <span>Sort by</span>
+            <select name="c2Sort" value={sort} onChange={(e) => onSort(e.target.value)}>
+              <option value="activity">Most money moved</option>
+              <option value="spent">Most spent</option>
+              <option value="earned">Most earned</option>
+              <option value="net">Best net</option>
+              <option value="name">Name A–Z</option>
+            </select>
+          </label>
+        )}
+      </div>
+      <p className="hint" role="status" aria-live="polite">
+        {filtering ? `${shown} of ${total} ${total === 1 ? 'label' : 'labels'} match.` : `${total} ${total === 1 ? 'label' : 'labels'}.`}
+      </p>
+    </div>
+  );
+}
+
+function C2NoMatch({ query, onQuery }) {
+  return (
+    <div className="c2-empty">
+      <p>No label or shop matches “{query.trim()}”.</p>
+      <button className="link" onClick={() => onQuery('')}>Clear Filter</button>
+    </div>
+  );
+}
+
 function C2Toggle({ direction, onDirection }) {
   return (
     <div className="segmented" role="group" aria-label="Category 2 view">
@@ -435,9 +491,21 @@ function C2Toggle({ direction, onDirection }) {
 }
 
 /** What was spent and what was earned under each Category 2 label, side by side. */
-function Category2Overview({ direction, onDirection, both, onDrill, showUnlabeled, onShowUnlabeled }) {
-  const { rows, unlabeled, labeledSpent, labeledEarned, labeledNet, totalSpent, totalEarned } = both;
+function Category2Overview({ direction, onDirection, both, onDrill, showUnlabeled, onShowUnlabeled, filter }) {
+  const [showAll, setShowAll] = useState(false);
+  const { rows: allRows, unlabeled, labeledSpent, labeledEarned, labeledNet, totalSpent, totalEarned } = both;
+  const filtering = filter.query.trim() !== '';
   const hasUnlabeled = showUnlabeled && unlabeled.spentCount + unlabeled.earnedCount > 0;
+  const SORTS = {
+    activity: (a, b) => b.spent + b.earned - (a.spent + a.earned),
+    spent: (a, b) => b.spent - a.spent,
+    earned: (a, b) => b.earned - a.earned,
+    net: (a, b) => b.net - a.net,
+    name: (a, b) => a.key.localeCompare(b.key),
+  };
+  const sorted = [...allRows].sort((a, b) => SORTS[filter.sort](a, b) || a.key.localeCompare(b.key));
+  const LIMIT = 20;
+  const rows = showAll ? sorted : sorted.slice(0, LIMIT);
   const netClass = (n) => (n > 0 ? 'in' : n < 0 ? 'out' : '');
   const signed = (n) => (n > 0 ? '+' : n < 0 ? '−' : '') + fmt(Math.abs(n));
   // A zero is shown as a dash and can't be opened.
@@ -465,6 +533,7 @@ function Category2Overview({ direction, onDirection, both, onDrill, showUnlabele
         </div>
         <C2Toggle direction={direction} onDirection={onDirection} />
       </div>
+      {filter.labelCount > 0 && <C2Filter {...filter} shown={allRows.length} total={filter.labelCount} showSort />}
       <label className="switch">
         <input
           type="checkbox"
@@ -477,7 +546,9 @@ function Category2Overview({ direction, onDirection, both, onDrill, showUnlabele
         <span className="switch-text">Show unlabeled payments</span>
       </label>
 
-      {rows.length === 0 ? (
+      {filter.labelCount > 0 && allRows.length === 0 ? (
+        <C2NoMatch query={filter.query} onQuery={filter.onQuery} />
+      ) : rows.length === 0 ? (
         <div className="c2-empty">
           <p>No payment has a Category 2 label yet.</p>
           <p className="hint">
@@ -489,15 +560,15 @@ function Category2Overview({ direction, onDirection, both, onDrill, showUnlabele
         <>
           <dl className="c2-totals">
             <div>
-              <dt>Spent on labels</dt>
+              <dt>{filtering ? `Spent on ${allRows.length} ${allRows.length === 1 ? 'label' : 'labels'}` : 'Spent on labels'}</dt>
               <dd className="out">{fmt(labeledSpent)}</dd>
             </div>
             <div>
-              <dt>Earned from labels</dt>
+              <dt>{filtering ? `Earned from ${allRows.length} ${allRows.length === 1 ? 'label' : 'labels'}` : 'Earned from labels'}</dt>
               <dd className="in">{fmt(labeledEarned)}</dd>
             </div>
             <div>
-              <dt>Net of labels</dt>
+              <dt>{filtering ? 'Net of these labels' : 'Net of labels'}</dt>
               <dd className={netClass(labeledNet)}>{signed(labeledNet)}</dd>
             </div>
           </dl>
@@ -551,7 +622,13 @@ function Category2Overview({ direction, onDirection, both, onDrill, showUnlabele
               )}
             </table>
           </div>
-          {showUnlabeled && (
+          {sorted.length > LIMIT && (
+            <button className="link" onClick={() => setShowAll(!showAll)}>
+              {showAll ? `Show Top ${LIMIT}` : `Show All ${sorted.length} Labels`}
+            </button>
+          )}
+          {showUnlabeled && filtering && <p className="hint">Unlabeled payments are hidden while you filter labels.</p>}
+          {showUnlabeled && !filtering && (
             <p className="hint">
               Not counted: moves between your own accounts and savings, unless you labeled them.
             </p>
@@ -562,8 +639,9 @@ function Category2Overview({ direction, onDirection, both, onDrill, showUnlabele
   );
 }
 
-function Category2Summary({ direction, onDirection, summary, both, onDrill, otherCount, showUnlabeled, onShowUnlabeled }) {
-  if (direction === 'all') return <Category2Overview direction={direction} onDirection={onDirection} both={both} onDrill={onDrill} showUnlabeled={showUnlabeled} onShowUnlabeled={onShowUnlabeled} />;
+function Category2Summary({ direction, onDirection, summary, both, onDrill, otherCount, showUnlabeled, onShowUnlabeled, query, onQuery, sort, onSort, labelCount }) {
+  const filter = { query, onQuery, sort, onSort, labelCount };
+  if (direction === 'all') return <Category2Overview direction={direction} onDirection={onDirection} both={both} onDrill={onDrill} showUnlabeled={showUnlabeled} onShowUnlabeled={onShowUnlabeled} filter={filter} />;
   const isOut = direction === 'out';
   const verb = isOut ? 'spent' : 'earned';
   const { labeled, unlabeled, labeledTotal, grandTotal, totalCount } = summary;
@@ -581,8 +659,11 @@ function Category2Summary({ direction, onDirection, summary, both, onDrill, othe
         </div>
         <C2Toggle direction={direction} onDirection={onDirection} />
       </div>
+      {labelCount > 0 && <C2Filter {...filter} shown={labeled.length} total={labelCount} showSort={false} />}
 
-      {labeled.length === 0 ? (
+      {labelCount > 0 && labeled.length === 0 ? (
+        <C2NoMatch query={query} onQuery={onQuery} />
+      ) : labeled.length === 0 ? (
         <div className="c2-empty">
           <p>
             No {isOut ? 'spending' : 'earning'} has a Category 2 label yet.

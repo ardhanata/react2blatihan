@@ -571,3 +571,27 @@ export function combineSubcategories(out, inn) {
     totalEarned: labeledEarned + unlabeled.earned,
   };
 }
+
+/**
+ * Keeps only the Category 2 labels whose name or shops match the query (every word must match).
+ * Unlabeled payments never match a label search, so they are dropped while a query is active.
+ * Takes and returns a groupBySubcategory result, totals included.
+ */
+export function filterSubcategories(summary, query) {
+  const words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return summary;
+  const labeled = summary.labeled.filter((g) => {
+    const hay = `${g.key} ${g.merchants.join(' ')}`.toLowerCase();
+    return words.every((w) => hay.includes(w));
+  });
+  const labeledTotal = labeled.reduce((s, g) => s + g.total, 0);
+  const labeledCount = labeled.reduce((s, g) => s + g.count, 0);
+  return {
+    labeled,
+    unlabeled: { key: '', total: 0, count: 0, items: [] },
+    labeledTotal,
+    labeledCount,
+    grandTotal: labeledTotal,
+    totalCount: labeledCount,
+  };
+}

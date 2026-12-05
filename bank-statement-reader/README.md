@@ -52,7 +52,12 @@ Type a purpose (an item, a project) in the Category 2 column of any payment list
 money flow. The **Category 2** card then opens a summary with **what you spent and what you
 earned under each label**, side by side with the net. Turn on **Show unlabeled payments** to
 add an *Unlabeled* row and a total for all payments (off by default). Select an amount to list
-exactly those payments. Spending and Earning switch to
+exactly those payments.
+
+With many labels, use **Filter labels or shops** above the list (every word must match a label or
+shop name). The totals follow the filter, and it applies to the Spending and Earning views too.
+The summary can be sorted by most money moved, spent, earned, best net or name, and shows the
+top 20 labels until you choose *Show All*. Spending and Earning switch to
 the detailed bars for one direction. Moves between your own accounts and savings are left out
 of the totals unless you labeled them.
 

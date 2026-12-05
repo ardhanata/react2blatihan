@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseDescription, categorize, applySubcategories, groupSpending, groupBySubcategory, combineSubcategories, mentionsOwner, recategorize, setSubcategory, listSubcategories, txKey, DEFAULT_NOT_SPENDING } from './categorize.js';
+import { parseDescription, categorize, applySubcategories, groupSpending, groupBySubcategory, combineSubcategories, filterSubcategories, mentionsOwner, recategorize, setSubcategory, listSubcategories, txKey, DEFAULT_NOT_SPENDING } from './categorize.js';
 import { detectAccountName } from './parser.js';
 
 describe('parseDescription', () => {
@@ -277,5 +277,27 @@ describe('recategorize from the money flow', () => {
     expect(both.rows).toHaveLength(1);
     expect(both.rows[0]).toMatchObject({ key: 'Project X', spent: 100000, spentCount: 1, earned: 30000, earnedCount: 1, net: -70000 });
     expect(both.rows[0].merchants).toContain('Shopee Indonesia');
+  });
+
+  it('filters Category 2 labels by label name or shop, and drops unlabeled while filtering', () => {
+    const base = categorize([
+      tx(1, 3, 'Pembayaran QR ke Shopee Indonesia 609400000001', -100000),
+      tx(2, 5, 'Pembayaran QR ke KOPI SENJA 609400000002', -30000),
+      tx(3, 7, 'Pembayaran QR ke WARUNG BU SRI 609400000003', -20000),
+    ]);
+    let subs = setSubcategory({}, { items: [base[0]], category2: 'Project Alpha' });
+    subs = setSubcategory(subs, { items: [base[1]], category2: 'Team lunch' });
+    const sum = groupBySubcategory(applySubcategories(base, subs), { direction: 'out' });
+
+    expect(filterSubcategories(sum, '')).toBe(sum);
+    expect(filterSubcategories(sum, '  ')).toBe(sum);
+    const alpha = filterSubcategories(sum, 'ALPHA');
+    expect(alpha.labeled.map((g) => g.key)).toEqual(['Project Alpha']);
+    expect(alpha).toMatchObject({ labeledTotal: 100000, grandTotal: 100000, totalCount: 1 });
+    expect(alpha.unlabeled).toMatchObject({ total: 0, count: 0 });
+    // by shop, and every word has to match
+    expect(filterSubcategories(sum, 'kopi').labeled.map((g) => g.key)).toEqual(['Team lunch']);
+    expect(filterSubcategories(sum, 'team kopi').labeled).toHaveLength(1);
+    expect(filterSubcategories(sum, 'team shopee').labeled).toHaveLength(0);
   });
 });
