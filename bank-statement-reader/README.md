@@ -50,10 +50,11 @@ tooltips on hover and focus.
 
 Type a purpose (an item, a project) in the Category 2 column of any payment list under the
 money flow. The **Category 2** card then opens a summary with **what you spent and what you
-earned under each label**, side by side with the net, plus an *Unlabeled* row and a total for
-all payments. Select an amount to list exactly those payments. Spending and Earning switch to
+earned under each label**, side by side with the net. Turn on **Show unlabeled payments** to
+add an *Unlabeled* row and a total for all payments (off by default). Select an amount to list
+exactly those payments. Spending and Earning switch to
 the detailed bars for one direction. Moves between your own accounts and savings are left out
-unless you labeled them.
+of the totals unless you labeled them.
 
 ## Design grid
 

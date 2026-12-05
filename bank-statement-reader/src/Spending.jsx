@@ -37,6 +37,7 @@ export default function Spending({
   const [flowBy, setFlowBy] = useState('category');
   const [localSection, setLocalSection] = useState('flow');
   const [c2Direction, setC2Direction] = useState('all');
+  const [c2ShowUnlabeled, setC2ShowUnlabeled] = useState(false);
   const [undo, setUndo] = useState(null); // categories before the last reset
   const [undoSub, setUndoSub] = useState(null); // category 2 labels before the last reset
   const cardRefs = useRef({});
@@ -301,6 +302,8 @@ export default function Spending({
             onDirection={setC2Direction}
             summary={c2Direction === 'in' ? c2In : c2Out}
             both={c2Both}
+            showUnlabeled={c2ShowUnlabeled}
+            onShowUnlabeled={setC2ShowUnlabeled}
             otherCount={(c2Direction === 'in' ? c2Out : c2In).labeled.length}
             onDrill={(label, direction = c2Direction) =>
               onDrill({
@@ -432,9 +435,9 @@ function C2Toggle({ direction, onDirection }) {
 }
 
 /** What was spent and what was earned under each Category 2 label, side by side. */
-function Category2Overview({ direction, onDirection, both, onDrill }) {
+function Category2Overview({ direction, onDirection, both, onDrill, showUnlabeled, onShowUnlabeled }) {
   const { rows, unlabeled, labeledSpent, labeledEarned, labeledNet, totalSpent, totalEarned } = both;
-  const hasUnlabeled = unlabeled.spentCount + unlabeled.earnedCount > 0;
+  const hasUnlabeled = showUnlabeled && unlabeled.spentCount + unlabeled.earnedCount > 0;
   const netClass = (n) => (n > 0 ? 'in' : n < 0 ? 'out' : '');
   const signed = (n) => (n > 0 ? '+' : n < 0 ? '−' : '') + fmt(Math.abs(n));
   // A zero is shown as a dash and can't be opened.
@@ -462,6 +465,17 @@ function Category2Overview({ direction, onDirection, both, onDrill }) {
         </div>
         <C2Toggle direction={direction} onDirection={onDirection} />
       </div>
+      <label className="switch">
+        <input
+          type="checkbox"
+          role="switch"
+          name="showUnlabeled"
+          checked={showUnlabeled}
+          onChange={(e) => onShowUnlabeled(e.target.checked)}
+        />
+        <span className="switch-track" aria-hidden="true" />
+        <span className="switch-text">Show unlabeled payments</span>
+      </label>
 
       {rows.length === 0 ? (
         <div className="c2-empty">
@@ -525,6 +539,7 @@ function Category2Overview({ direction, onDirection, both, onDrill }) {
                   </tr>
                 )}
               </tbody>
+              {showUnlabeled && (
               <tfoot>
                 <tr>
                   <th scope="row">All payments</th>
@@ -533,19 +548,22 @@ function Category2Overview({ direction, onDirection, both, onDrill }) {
                   <td className={`num ${netClass(totalEarned - totalSpent)}`} data-label="Net">{signed(totalEarned - totalSpent)}</td>
                 </tr>
               </tfoot>
+              )}
             </table>
           </div>
-          <p className="hint">
-            Not counted: moves between your own accounts and savings, unless you labeled them.
-          </p>
+          {showUnlabeled && (
+            <p className="hint">
+              Not counted: moves between your own accounts and savings, unless you labeled them.
+            </p>
+          )}
         </>
       )}
     </section>
   );
 }
 
-function Category2Summary({ direction, onDirection, summary, both, onDrill, otherCount }) {
-  if (direction === 'all') return <Category2Overview direction={direction} onDirection={onDirection} both={both} onDrill={onDrill} />;
+function Category2Summary({ direction, onDirection, summary, both, onDrill, otherCount, showUnlabeled, onShowUnlabeled }) {
+  if (direction === 'all') return <Category2Overview direction={direction} onDirection={onDirection} both={both} onDrill={onDrill} showUnlabeled={showUnlabeled} onShowUnlabeled={onShowUnlabeled} />;
   const isOut = direction === 'out';
   const verb = isOut ? 'spent' : 'earned';
   const { labeled, unlabeled, labeledTotal, grandTotal, totalCount } = summary;
