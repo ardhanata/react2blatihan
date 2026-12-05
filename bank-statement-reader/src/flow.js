@@ -100,10 +100,11 @@ export function buildFlow(transactions, { notSpending, groupBy = 'category', foc
   // ---- Category 2 ("for what") breakdown behind one opened shop
   const openedDetail = detailFocus && nodes.find((n) => n.id === detailFocus && n.kind === 'detail' && n.items.length);
   if (openedDetail) {
-    const tagged = openedDetail.items.map((t) => ({ ...t, _subKey: t.category2 || '__unlabeled' }));
+    // The diagram follows a payment's first tag, so every payment appears once and the boxes add up.
+    const tagged = openedDetail.items.map((t) => ({ ...t, _subKey: t.tags?.[0] || t.category2 || '__unlabeled' }));
     const subs = groupSpending(tagged, '_subKey', []).map((g) => ({
       ...g,
-      label: g.key === '__unlabeled' ? 'Unlabeled' : g.key,
+      label: g.key === '__unlabeled' ? 'Untagged' : g.key,
       muted: g.key === '__unlabeled',
     }));
     const orderedSubs = [

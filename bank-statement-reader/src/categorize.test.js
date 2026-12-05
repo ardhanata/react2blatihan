@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseDescription, categorize, applySubcategories, groupSpending, groupBySubcategory, combineSubcategories, filterSubcategories, mentionsOwner, recategorize, setSubcategory, listSubcategories, txKey, DEFAULT_NOT_SPENDING } from './categorize.js';
+import { parseDescription, categorize, applySubcategories, groupSpending, groupBySubcategory, combineSubcategories, filterSubcategories, normalizeTags, mentionsOwner, recategorize, setSubcategory, listSubcategories, txKey, DEFAULT_NOT_SPENDING } from './categorize.js';
 import { detectAccountName } from './parser.js';
 
 describe('parseDescription', () => {
@@ -299,5 +299,57 @@ describe('recategorize from the money flow', () => {
     expect(filterSubcategories(sum, 'kopi').labeled.map((g) => g.key)).toEqual(['Team lunch']);
     expect(filterSubcategories(sum, 'team kopi').labeled).toHaveLength(1);
     expect(filterSubcategories(sum, 'team shopee').labeled).toHaveLength(0);
+  });
+
+  it('treats Category 2 as tags: several per payment, added, removed, deduplicated', () => {
+    expect(normalizeTags(['  Gift ', 'gift', 'Home  office', ''])).toEqual(['Gift', 'Home office']);
+    expect(normalizeTags('Legacy label, with comma')).toEqual(['Legacy label, with comma']); // old saved value
+    expect(normalizeTags(undefined)).toEqual([]);
+
+    const base = categorize([
+      tx(1, 3, 'Pembayaran QR ke Shopee Indonesia 609400000001', -100000),
+      tx(2, 9, 'Pembayaran QR ke Shopee Indonesia 609400000002', -50000),
+    ]);
+    let subs = setSubcategory({}, { items: [base[0]], category2: ['Gift', 'Project X'] });
+    subs = setSubcategory(subs, { items: base, add: ['gift', 'Home'] }); // adds to every payment, no duplicates
+    expect(subs[base[0].txKey]).toEqual(['Gift', 'Project X', 'Home']);
+    expect(subs[base[1].txKey]).toEqual(['gift', 'Home']);
+    subs = setSubcategory(subs, { items: [base[0]], remove: ['PROJECT x'] });
+    expect(subs[base[0].txKey]).toEqual(['Gift', 'Home']);
+    subs = setSubcategory(subs, { items: base, remove: ['gift', 'home'] });
+    expect(subs).toEqual({});
+
+    // an old saved string still works
+    const tagged = applySubcategories(base, { [base[0].txKey]: 'Old label' });
+    expect(tagged[0].tags).toEqual(['Old label']);
+    expect(tagged[0].category2).toBe('Old label');
+    expect(tagged[1].tags).toEqual([]);
+  });
+
+  it('counts a payment under each of its tags but once in the totals', () => {
+    const base = categorize([
+      tx(1, 3, 'Pembayaran QR ke Shopee Indonesia 609400000001', -100000),
+      tx(2, 9, 'Pembayaran QR ke KOPI SENJA 609400000002', -40000),
+      tx(3, 12, 'Pembayaran QR ke WARUNG BU SRI 609400000003', -10000),
+    ]);
+    let subs = setSubcategory({}, { items: [base[0]], category2: ['Gift', 'Birthday'] });
+    subs = setSubcategory(subs, { items: [base[1]], category2: ['Gift'] });
+    const sum = groupBySubcategory(applySubcategories(base, subs), { direction: 'out' });
+    expect(sum.labeled.map((g) => [g.key, g.total, g.count])).toEqual([
+      ['Gift', 140000, 2],
+      ['Birthday', 100000, 1],
+    ]);
+    expect(sum).toMatchObject({ labeledTotal: 140000, labeledCount: 2, grandTotal: 150000, overlap: true });
+    expect(sum.unlabeled).toMatchObject({ total: 10000, count: 1 });
+    const none = groupBySubcategory(applySubcategories(base, setSubcategory({}, { items: [base[0], base[1]], category2: ['Gift'] })), { direction: 'out' });
+    expect(none.overlap).toBe(false);
+    // filtering keeps totals unique
+    const f = filterSubcategories(sum, 'gift birthday');
+    expect(f.labeled.map((g) => g.key)).toEqual([]);
+    const g = filterSubcategories(sum, 'gift');
+    expect(g).toMatchObject({ labeledTotal: 140000, totalCount: 2 });
+    const both = combineSubcategories(sum, groupBySubcategory([], { direction: 'in' }));
+    expect(both).toMatchObject({ labeledSpent: 140000, overlap: true });
+    expect(both.rows.map((r) => r.spent)).toEqual([140000, 100000]);
   });
 });

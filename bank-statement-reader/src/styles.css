@@ -881,7 +881,7 @@ details.panel[open] summary { margin-bottom: 16px; }
 label.stacked { display: flex; flex-direction: column; gap: 4px; max-width: 420px; font-size: 14px; color: var(--ink-secondary); }
 label.stacked input { color: var(--ink); }
 fieldset { border: 0; padding: 0; margin: 20px 0 0; }
-legend { font-weight: 500; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-secondary); margin-bottom: 12px; }
+legend { font-weight: 500; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-secondary); margin-bottom: 12px;  padding: 0; }
 .checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 4px 16px; font-size: 14px; }
 .checks label { display: flex; align-items: center; gap: var(--s2); }
 .checks input, input[type='checkbox'] { min-height: 0; width: 16px; height: 16px; margin: 0; padding: 0; accent-color: var(--primary); }
@@ -1018,8 +1018,82 @@ table.tx .sub { display: block; font-size: 12px; color: var(--ink-secondary); ma
 .payments select, .recat select { max-width: 240px; }
 .payments td select { min-height: 32px; padding: 4px 8px; font-size: 14px; }
 .payments select.changed, .recat select.changed { border-color: var(--primary); background: var(--lavender); }
-.cat2-input { min-height: 32px; padding: 4px 8px; font-size: 14px; width: 144px; max-width: 100%; }
-.cat2-input.changed { border-color: var(--primary); background: var(--lavender); }
+/* Tags: chips plus a box to add more. Sizes sit on the 4px grid; the outline is drawn with an inset
+   shadow so it never changes the height (a row of chips is 24px, padding 4px, so 32px and then 60px for two rows). */
+.tag-input {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  width: 100%;
+  min-width: 192px;
+  max-width: 320px;
+  padding: 4px 8px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--slate);
+  cursor: text;
+}
+.tag-input:focus-within { box-shadow: inset 0 0 0 2px var(--primary); }
+.tag-input .tag-field {
+  flex: 1 1 96px;
+  min-width: 96px;
+  height: 24px;
+  min-height: 0;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: 14px;
+  outline: none;
+}
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--lavender);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.tag-input .tag { padding: 0 4px 0 8px; }
+.tag-text { overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
+.tag-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 12px;
+  line-height: 16px;
+}
+.tag-remove:hover { background: rgb(82 102 235 / 0.16); color: var(--ink); }
+.tag-static { max-width: 100%; }
+button.tag-add { min-height: 24px; cursor: pointer; background: var(--tint-light); box-shadow: inset 0 0 0 1px var(--slate); }
+button.tag-add:hover { background: var(--lavender); }
+
+/* Tag every payment in the list at once */
+.bulk-tags { margin: 0 0 12px; padding: 12px; border-radius: var(--radius); background: var(--tint-light); }
+.bulk-tags-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.bulk-label { font-size: 14px; font-weight: 500; color: var(--ink); }
+.bulk-tags .tag-input { flex: 1 1 240px; max-width: 480px; }
+.tag-suggest { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
+.payments td .tag-input, table.tx td .tag-input { min-width: 192px; }
 .payments table td { vertical-align: top; }
 .payments .month-row th, .payments .month-row td {
   background: var(--lavender);
@@ -1034,7 +1108,28 @@ table.tx .sub { display: block; font-size: 12px; color: var(--ink-secondary); ma
 @media (max-width: 640px) {
   .payments .method-col, .payments .cat-col, .payments .cat2-col { display: none; }
   .payments .cat-inline { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
-  .payments .cat-inline select, .payments .cat-inline .cat2-input { width: 100%; max-width: none; min-height: 44px; }
+  /* Each payment is a card: description and amount on top, the date under it, pickers full width */
+  .payments table, .payments tbody, .payments tfoot { display: block; }
+  .payments thead { display: none; }
+  .payments tbody tr:not(.month-row) {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    column-gap: 12px;
+    row-gap: 4px;
+    padding: 12px 4px;
+    border-bottom: 1px solid var(--line);
+  }
+  .payments tbody tr:not(.month-row) td { display: block; border: 0; padding: 0; min-width: 0; overflow-wrap: anywhere; }
+  .payments tbody tr:not(.month-row) td.method-col, .payments tbody tr:not(.month-row) td.cat-col, .payments tbody tr:not(.month-row) td.cat2-col { display: none; }
+  .payments tbody tr:not(.month-row) td:first-child { grid-area: 2 / 1; font-size: 12px; color: var(--ink-secondary); }
+  .payments tbody tr:not(.month-row) td:nth-child(2) { display: contents; }
+  .payments .pay-desc { grid-area: 1 / 1; min-width: 0; overflow-wrap: anywhere; }
+  .payments tbody tr:not(.month-row) td.num { grid-area: 1 / 2; text-align: right; }
+  .payments .cat-inline { grid-column: 1 / -1; grid-row: 3; }
+  .payments .month-row, .payments tfoot tr { display: flex; justify-content: space-between; align-items: center; }
+  .payments .month-row th { flex: 1; }
+  .payments .cat-inline select { width: 100%; min-width: 0; max-width: none; min-height: 44px; }
+  .payments .cat-inline .tag-input { max-width: none; }
   .recat label.inline { display: block; }
   .recat select { display: block; width: 100%; max-width: none; min-height: 44px; margin: 8px 0 0; }
 }
@@ -1116,7 +1211,7 @@ table.tx .sub { display: block; font-size: 12px; color: var(--ink-secondary); ma
   table.tx.cards td:nth-child(4) .tx-cat-select { width: 100%; max-width: none; min-height: 44px; }
   table.tx.cards td:nth-child(1) { grid-area: 2 / 1; font-size: 12px; color: var(--ink-secondary); white-space: nowrap; }
   table.tx.cards td:nth-child(5) { grid-column: 1 / -1; grid-row: 4; margin-top: 8px; }
-  table.tx.cards td:nth-child(5) .cat2-input { width: 100%; min-height: 44px; }
+  table.tx.cards td:nth-child(5) .tag-input { max-width: none; }
   table.tx.cards td:nth-child(6) { display: none; }
   table.tx.cards td.tx-empty { grid-column: 1 / -1; grid-row: 1; white-space: normal; text-align: center; font-size: 14px; padding: 24px 8px; }
   table.tx.cards tbody tr { contain-intrinsic-size: auto 120px; }
@@ -1129,7 +1224,16 @@ table.tx .sub { display: block; font-size: 12px; color: var(--ink-secondary); ma
 @media (max-width: 640px) {
   /* iOS zooms into any field with text under 16px */
   input, select, textarea,
-  table.cards select, .payments td select, .merchants select, .recat select, .cat2-input, .tx-cat-select { font-size: 16px; }
+  table.cards select, .payments td select, .merchants select, .recat select, .tx-cat-select, .tag-input .tag-field { font-size: 16px; }
+  /* bigger chips and touch targets on phones */
+  .tag-input { min-height: 44px; padding: 8px; }
+  .tag { height: 28px; font-size: 14px; }
+  .tag-remove { width: 24px; height: 24px; font-size: 16px; line-height: 24px; }
+  .tag-input .tag-field { height: 28px; }
+  button.tag-add { min-height: 40px; padding: 0 12px; }
+  .bulk-tags .tag-input { flex-basis: 100%; max-width: none; }
+  .tag-input, .payments td .tag-input, table.tx td .tag-input { min-width: 0; }
+  .tag-input .tag-field { min-width: 64px; }
   .unlock { padding: 20px; margin-top: 24px; }
   .unlock p { overflow-wrap: anywhere; }
   .hero { margin-top: 8px; }
@@ -1145,5 +1249,5 @@ table.tx .sub { display: block; font-size: 12px; color: var(--ink-secondary); ma
 /* Touch screens of any size (tablets get the desktop layout with 44px targets) */
 @media (pointer: coarse) {
   .file-info button, th button, .chip-button { min-height: 44px; }
-  .payments td select, .merchants select, .recat select, .cat2-input, .tx-cat-select { min-height: 44px; }
+  .payments td select, .merchants select, .recat select, .tx-cat-select { min-height: 44px; }
 }

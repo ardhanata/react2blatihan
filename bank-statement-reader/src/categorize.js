@@ -330,8 +330,8 @@ export function categorize(transactions, { ownerName = '', overrides = {}, subca
       // One payment can be moved on its own; shopCategory is what the rest of that shop's payments get.
       const key = txKey(t);
       const own = overrides[key];
-      const category2 = (subcategories[key] || '').trim();
-      return { ...t, txKey: key, shopCategory: t.category, category: own || t.category, category2 };
+      const tags = normalizeTags(subcategories[key]);
+      return { ...t, txKey: key, shopCategory: t.category, category: own || t.category, tags, category2: tags.join(', ') };
     });
 }
 
@@ -364,35 +364,72 @@ export function recategorize(overrides, { scope, items, category }) {
   return next;
 }
 
-/** Attaches Category 2 labels without re-running description parsing or refund detection. */
+/**
+ * Turns a stored value (a string, or an array of strings) into a clean list of tags:
+ * trimmed, single-spaced, without empties or case-insensitive duplicates (the first spelling wins).
+ */
+export function normalizeTags(value) {
+  const list = Array.isArray(value) ? value : value ? [value] : [];
+  const seen = new Set();
+  const out = [];
+  for (const raw of list) {
+    const tag = String(raw ?? '').replace(/\s+/g, ' ').trim();
+    const key = tag.toLowerCase();
+    if (tag && !seen.has(key)) {
+      seen.add(key);
+      out.push(tag);
+    }
+  }
+  return out;
+}
+
+/**
+ * Adds the user's tags (Category 2) to each payment: t.tags is the list, t.category2 is the same
+ * list joined with ", " for search and CSV export.
+ */
 export function applySubcategories(transactions, subcategories = {}) {
   return transactions.map((t) => {
-    const category2 = (subcategories[t.txKey] || '').trim();
-    return t.category2 === category2 ? t : { ...t, category2 };
+    const tags = normalizeTags(subcategories[t.txKey]);
+    const category2 = tags.join(', ');
+    return t.category2 === category2 ? t : { ...t, tags, category2 };
   });
 }
 
-/** Sets or clears the free-text Category 2 label on one or more payments. */
-export function setSubcategory(subcategories, { items, category2 }) {
+/**
+ * Sets, adds to, or clears the tags on one or more payments.
+ *   { items, category2 }  replaces the tags (a string or an array; empty clears them)
+ *   { items, add }        adds tags to what each payment already has
+ *   { items, remove }     takes tags away
+ */
+export function setSubcategory(subcategories, { items, category2, add, remove }) {
   const next = { ...subcategories };
-  const label = String(category2 ?? '').replace(/\s+/g, ' ').trim();
   for (const t of items) {
-    if (!label) delete next[t.txKey];
-    else next[t.txKey] = label;
+    let tags = normalizeTags(category2 !== undefined ? category2 : next[t.txKey]);
+    if (add) tags = normalizeTags([...tags, ...normalizeTags(add)]);
+    if (remove) {
+      const gone = new Set(normalizeTags(remove).map((r) => r.toLowerCase()));
+      tags = tags.filter((x) => !gone.has(x.toLowerCase()));
+    }
+    if (!tags.length) delete next[t.txKey];
+    else next[t.txKey] = tags;
   }
   return next;
 }
 
-/** Unique Category 2 labels sorted by frequency, then alphabetically. */
+/** Unique tags sorted by how many payments use them, then alphabetically. */
 export function listSubcategories(subcategories = {}) {
   const counts = new Map();
+  const spelling = new Map();
   for (const raw of Object.values(subcategories)) {
-    const label = String(raw ?? '').replace(/\s+/g, ' ').trim();
-    if (label) counts.set(label, (counts.get(label) || 0) + 1);
+    for (const tag of normalizeTags(raw)) {
+      const key = tag.toLowerCase();
+      if (!spelling.has(key)) spelling.set(key, tag);
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
   }
   return [...counts.entries()]
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .map(([label]) => label);
+    .sort((a, b) => b[1] - a[1] || spelling.get(a[0]).localeCompare(spelling.get(b[0])))
+    .map(([key]) => spelling.get(key));
 }
 
 function categorizeEach(transactions, { ownerName, overrides }) {
@@ -491,26 +528,30 @@ export function groupBySubcategory(transactions, { direction = 'out', exclude = 
 
   for (const t of transactions) {
     if (direction === 'in' ? t.amount <= 0 : t.amount >= 0) continue;
-    const label = (t.category2 || '').trim();
-    if (!label && exclude.includes(t.category)) continue;
+    const tags = t.tags || normalizeTags(t.category2);
+    if (!tags.length && exclude.includes(t.category)) continue;
     const val = Math.abs(t.amount);
-    if (!label) {
+    if (!tags.length) {
       unlabeled.total += val;
       unlabeled.count++;
       unlabeled.items.push(t);
       continue;
     }
-    let g = groups.get(label);
-    if (!g) {
-      g = { key: label, total: 0, count: 0, items: [], byMerchant: new Map() };
-      groups.set(label, g);
-    }
-    g.total += val;
-    g.count++;
-    g.items.push(t);
-    g.byMerchant.set(t.merchant, (g.byMerchant.get(t.merchant) || 0) + val);
+    // A payment with several tags counts under each tag, but only once in the totals.
     labeledTotal += val;
     labeledCount++;
+    for (const tag of tags) {
+      const key = tag.toLowerCase();
+      let g = groups.get(key);
+      if (!g) {
+        g = { key: tag, total: 0, count: 0, items: [], byMerchant: new Map() };
+        groups.set(key, g);
+      }
+      g.total += val;
+      g.count++;
+      g.items.push(t);
+      g.byMerchant.set(t.merchant, (g.byMerchant.get(t.merchant) || 0) + val);
+    }
   }
 
   const labeled = [...groups.values()]
@@ -527,6 +568,8 @@ export function groupBySubcategory(transactions, { direction = 'out', exclude = 
     labeledCount,
     grandTotal: labeledTotal + unlabeled.total,
     totalCount: labeledCount + unlabeled.count,
+    // true when some payment has more than one tag, so the rows add up to more than the total
+    overlap: labeled.reduce((n, g) => n + g.count, 0) > labeledCount,
   };
 }
 
@@ -559,8 +602,8 @@ export function combineSubcategories(out, inn) {
     earned: inn.unlabeled.total,
     earnedCount: inn.unlabeled.count,
   };
-  const labeledSpent = sum((r) => r.spent);
-  const labeledEarned = sum((r) => r.earned);
+  const labeledSpent = out.labeledTotal;
+  const labeledEarned = inn.labeledTotal;
   return {
     rows: list,
     unlabeled,
@@ -569,6 +612,7 @@ export function combineSubcategories(out, inn) {
     labeledNet: labeledEarned - labeledSpent,
     totalSpent: labeledSpent + unlabeled.spent,
     totalEarned: labeledEarned + unlabeled.earned,
+    overlap: !!(out.overlap || inn.overlap),
   };
 }
 
@@ -584,8 +628,10 @@ export function filterSubcategories(summary, query) {
     const hay = `${g.key} ${g.merchants.join(' ')}`.toLowerCase();
     return words.every((w) => hay.includes(w));
   });
-  const labeledTotal = labeled.reduce((s, g) => s + g.total, 0);
-  const labeledCount = labeled.reduce((s, g) => s + g.count, 0);
+  const unique = new Map();
+  for (const g of labeled) for (const t of g.items) unique.set(t.txKey ?? t.id, t);
+  const labeledTotal = [...unique.values()].reduce((s, t) => s + Math.abs(t.amount), 0);
+  const labeledCount = unique.size;
   return {
     labeled,
     unlabeled: { key: '', total: 0, count: 0, items: [] },
@@ -593,5 +639,6 @@ export function filterSubcategories(summary, query) {
     labeledCount,
     grandTotal: labeledTotal,
     totalCount: labeledCount,
+    overlap: labeled.reduce((n, g) => n + g.count, 0) > labeledCount,
   };
 }

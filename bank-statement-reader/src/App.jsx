@@ -24,7 +24,7 @@ import {
 } from './categorize.js';
 import Spending, { monthKey } from './Spending.jsx';
 import MoneyFlow from './MoneyFlow.jsx';
-import Category2Input from './Category2Input.jsx';
+import TagInput from './TagInput.jsx';
 import { DEFAULT_PASSWORD, WrongPasswordError, decryptOoxml, detectEncryption } from './decrypt.js';
 import { clearSession, loadSession, saveSession } from './session.js';
 
@@ -515,7 +515,7 @@ function StartHero({ onPick, onFile, onSample, opening, error, closedSession, on
           <h2>See where every rupiah goes.</h2>
           <p className="lead">
             Drop an Excel or CSV bank export to trace money from salary through your account to
-            shops, payment methods, and your own Category 2 breakdown.
+            shops, payment methods, and your own tags.
           </p>
           <div className="hero-actions">
             <button className="primary" disabled={!!opening} onClick={onPick}>
@@ -751,6 +751,7 @@ function encodeView(v) {
     if (v.month !== 'all') p.set('month', v.month);
     if (v.category !== 'all') p.set('cat', v.category);
     if (v.category2 !== 'all') p.set('cat2', v.category2);
+    if (v.drill?.primaryTag !== undefined) p.set('ptag', v.drill.primaryTag);
     if (v.drill?.channel) p.set('channel', v.drill.channel);
     if (v.drill?.merchant) {
       p.set('merchant', v.drill.merchant);
@@ -769,11 +770,13 @@ function decodeView(hash) {
   const txView = p.get('txv') === 'months' ? 'months' : 'list';
   const channel = p.get('channel');
   const merchant = p.get('merchant');
-  const drill = channel
+  const base = channel
     ? { channel, label: CHANNELS[channel] || channel }
     : merchant
       ? { merchant, label: p.get('mlabel') || merchant }
       : null;
+  const ptag = p.get('ptag');
+  const drill = ptag === null ? base : { ...base, primaryTag: ptag, label: [base?.label, ptag || 'Untagged'].filter(Boolean).join(' · ') };
   return {
     tab,
     section,
@@ -858,11 +861,15 @@ function Results({ transactions, fileName, prefs, onPrefs, detectedOwner, subcat
   }
 
   function showTransactions(filter) {
-    const nextDrill = filter.channel
+    let nextDrill = filter.channel
       ? { channel: filter.channel, label: CHANNELS[filter.channel] || filter.channel }
       : filter.merchant
         ? { merchant: filter.merchant, label: filter.merchantLabel || filter.merchant }
         : null;
+    // a slice of the diagram groups by first tag, so it opens the payments whose first tag it is
+    if (filter.primaryTag !== undefined) {
+      nextDrill = { ...nextDrill, primaryTag: filter.primaryTag, label: [nextDrill?.label, filter.primaryTag || 'Untagged'].filter(Boolean).join(' · ') };
+    }
     const next = {
       tab: 'transactions',
       section,
@@ -914,8 +921,9 @@ function Results({ transactions, fileName, prefs, onPrefs, detectedOwner, subcat
       if (direction === 'out' && t.amount >= 0) return false;
       if (month !== 'all' && monthKey(t.date) !== month) return false;
       if (category !== 'all' && t.category !== category) return false;
-      if (category2 === '__unlabeled' && t.category2) return false;
-      if (category2 !== 'all' && category2 !== '__unlabeled' && t.category2 !== category2) return false;
+      if (category2 === '__unlabeled' && t.tags?.length) return false;
+      if (category2 !== 'all' && category2 !== '__unlabeled' && !t.tags?.some((x) => x.toLowerCase() === category2.toLowerCase())) return false;
+      if (drill?.primaryTag !== undefined && (t.tags?.[0] || '') !== drill.primaryTag) return false;
       if (drill?.channel && t.channel !== drill.channel) return false;
       if (drill?.merchant && t.merchantKey !== drill.merchant) return false;
       return (
@@ -1131,10 +1139,10 @@ function Results({ transactions, fileName, prefs, onPrefs, detectedOwner, subcat
                 </select>
               </label>
               <label className="field-inline">
-                <span>Category 2</span>
+                <span>Tag</span>
                 <select value={category2} onChange={(e) => setCategory2(e.target.value)}>
-                  <option value="all">All category 2</option>
-                  <option value="__unlabeled">Unlabeled</option>
+                  <option value="all">All tags</option>
+                  <option value="__unlabeled">Untagged</option>
                   {subcategories.map((s) => <option key={s} value={s}>{s}</option>)}
                 </select>
               </label>
@@ -1166,7 +1174,7 @@ function Results({ transactions, fileName, prefs, onPrefs, detectedOwner, subcat
                       <button onClick={() => sortBy('amount')}>Amount{arrow('amount')}</button>
                     </th>
                     <th>Category</th>
-                    <th>Category 2</th>
+                    <th>Tags</th>
                     <th className="num">Balance</th>
                   </tr>
                 </thead>
@@ -1212,11 +1220,11 @@ function Results({ transactions, fileName, prefs, onPrefs, detectedOwner, subcat
                             <span className="sub">{CHANNELS[t.channel]}</span>
                           </td>
                           <td>
-                            <span className="card-field-label">Category 2</span>
-                            <Category2Input
-                              value={t.category2}
+                            <span className="card-field-label">Tags</span>
+                            <TagInput
+                              tags={t.tags}
                               listId="cat2-tx-options"
-                              ariaLabel={`Category 2 for ${t.description || t.merchant}, ${dateFmt.format(t.date)}`}
+                              ariaLabel={`Tags for ${t.description || t.merchant}, ${dateFmt.format(t.date)}`}
                               onCommit={(next) =>
                                 onPrefs((p) => ({
                                   ...p,

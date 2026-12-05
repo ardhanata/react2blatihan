@@ -46,20 +46,24 @@ category picker full width, and form fields use 16px text so iOS doesn't zoom in
 and draws the SVG. It has a table view, keyboard access to every clickable box, and
 tooltips on hover and focus.
 
-## Category 2 labels
+## Tags
 
-Type a purpose (an item, a project) in the Category 2 column of any payment list under the
-money flow. The **Category 2** card then opens a summary with **what you spent and what you
-earned under each label**, side by side with the net. Turn on **Show unlabeled payments** to
-add an *Unlabeled* row and a total for all payments (off by default). Select an amount to list
-exactly those payments.
+Every payment can carry **tags** (an item, a project, a person). In any payment list under the
+money flow, or in Transactions, type a tag and press Enter or a comma; tap × or press Backspace in an
+empty box to remove one. Tags you already use are suggested as you type.
 
-With many labels, use **Filter labels or shops** above the list (every word must match a label or
-shop name). The totals follow the filter, and it applies to the Spending and Earning views too.
-The summary can be sorted by most money moved, spent, earned, best net or name, and shows the
-top 20 labels until you choose *Show All*. Spending and Earning switch to
-the detailed bars for one direction. Moves between your own accounts and savings are left out
-of the totals unless you labeled them.
+- **Tag many at once:** the *Tag all N payments* box above a list adds a tag to every payment in
+  it, and the buttons beside it add one of your existing tags with a single tap. Each change can be
+  undone.
+- **Tags summary:** the **Tags** card shows what you **spent and earned under each tag**, side by
+  side with the net. A payment with several tags counts under each of its tags, but only once in the
+  totals at the top (the screen says so when tags overlap). The diagram groups a payment by its
+  first tag, so its boxes always add up.
+- **Many tags:** filter by tag or shop, sort by money moved, spent, earned, best net or name, and
+  show the top 20 until you choose *Show All*. *Show untagged payments* adds an Untagged row and a
+  total for all payments. Select an amount to list exactly those payments.
+- Moves between your own accounts and savings are left out of the totals unless you tagged them.
+- Tags saved by earlier versions (one label per payment) still work.
 
 ## Design grid
 
@@ -69,6 +73,7 @@ All spacing, sizes and radii follow a 4px grid. The tokens live at the top of
 - **Spacing:** `--s1`…`--s14` (4–56px).
 - **Radius:** `--radius-sm` 4px, `--radius` 8px, `--radius-lg` 12px.
 - **Controls:** 36px tall (`--control`), 44px on phones.
+- **Tags:** chips are 24px tall (28px on phones); the tag box is 36px with one row of chips and grows in 4px steps.
 - **Type:** 12/14/16/20/24/32px. Line heights snap to the grid with
   `round(nearest, 1.5em, 4px)`, so 14px text sits on a 20px line.
 - **Exempt:** hairlines (1–3px borders, outlines, strokes) and pill radii (999px).

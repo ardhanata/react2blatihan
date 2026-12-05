@@ -41,7 +41,7 @@ export default function Spending({
   const [c2Query, setC2Query] = useState('');
   const [c2Sort, setC2Sort] = useState('activity');
   const [undo, setUndo] = useState(null); // categories before the last reset
-  const [undoSub, setUndoSub] = useState(null); // category 2 labels before the last reset
+  const [undoSub, setUndoSub] = useState(null); // tags before the last reset
   const cardRefs = useRef({});
   const { notSpending, overrides, subcategories: subMap = {} } = prefs;
   const pickSection = onSection || setLocalSection;
@@ -84,7 +84,7 @@ export default function Spending({
     [inPeriod],
   );
   const c2Labels = new Set([...c2Out.labeled, ...c2In.labeled].map((g) => g.key)).size;
-  // The label filter applies to all three Category 2 views.
+  // The tag filter applies to all three tag views.
   const c2OutShown = useMemo(() => filterSubcategories(c2Out, c2Query), [c2Out, c2Query]);
   const c2InShown = useMemo(() => filterSubcategories(c2In, c2Query), [c2In, c2Query]);
   const c2Both = useMemo(() => combineSubcategories(c2OutShown, c2InShown), [c2OutShown, c2InShown]);
@@ -133,8 +133,8 @@ export default function Spending({
     },
     {
       id: 'category2',
-      title: 'Category 2',
-      value: c2Labels > 0 ? `${c2Labels} ${c2Labels === 1 ? 'label' : 'labels'}` : 'Not set yet',
+      title: 'Tags',
+      value: c2Labels > 0 ? `${c2Labels} ${c2Labels === 1 ? 'tag' : 'tags'}` : 'Not set yet',
       meta:
         c2Out.labeled.length > 0
           ? `Top spend: ${c2Out.labeled[0].key}`
@@ -401,7 +401,7 @@ export default function Spending({
           )}
           {Object.keys(subMap).length > 0 && (
             <p>
-              You’ve added Category 2 to {Object.keys(subMap).length} {Object.keys(subMap).length === 1 ? 'payment' : 'payments'}.{' '}
+              You’ve tagged {Object.keys(subMap).length} {Object.keys(subMap).length === 1 ? 'payment' : 'payments'}.{' '}
               <button
                 className="link"
                 onClick={() => {
@@ -409,13 +409,13 @@ export default function Spending({
                   onPrefs({ ...prefs, subcategories: {} });
                 }}
               >
-                Clear Category 2
+                Clear tags
               </button>
             </p>
           )}
           {undoSub && Object.keys(subMap).length === 0 && (
             <p role="status">
-              Your Category 2 labels were cleared.{' '}
+              Your tags were cleared.{' '}
               <button
                 className="link"
                 onClick={() => {
@@ -434,19 +434,19 @@ export default function Spending({
   );
 }
 
-/** Search (and, in the summary, sort) for when there are many Category 2 labels. */
+/** Search (and, in the summary, sort) for when there are many tags. */
 function C2Filter({ query, onQuery, sort, onSort, shown, total, showSort }) {
   const filtering = query.trim() !== '';
   return (
     <div className="c2-filter">
       <div className="toolbar">
         <label className="field-inline search-field">
-          <span className="sr-only">Filter labels</span>
+          <span className="sr-only">Filter tags</span>
           <input
             type="search"
             name="c2Query"
             autoComplete="off"
-            placeholder="Filter labels or shops…"
+            placeholder="Filter tags or shops…"
             value={query}
             onChange={(e) => onQuery(e.target.value)}
           />
@@ -465,7 +465,7 @@ function C2Filter({ query, onQuery, sort, onSort, shown, total, showSort }) {
         )}
       </div>
       <p className="hint" role="status" aria-live="polite">
-        {filtering ? `${shown} of ${total} ${total === 1 ? 'label' : 'labels'} match.` : `${total} ${total === 1 ? 'label' : 'labels'}.`}
+        {filtering ? `${shown} of ${total} ${total === 1 ? 'tag' : 'tags'} match.` : `${total} ${total === 1 ? 'tag' : 'tags'}.`}
       </p>
     </div>
   );
@@ -474,7 +474,7 @@ function C2Filter({ query, onQuery, sort, onSort, shown, total, showSort }) {
 function C2NoMatch({ query, onQuery }) {
   return (
     <div className="c2-empty">
-      <p>No label or shop matches “{query.trim()}”.</p>
+      <p>No tag or shop matches “{query.trim()}”.</p>
       <button className="link" onClick={() => onQuery('')}>Clear Filter</button>
     </div>
   );
@@ -490,7 +490,7 @@ function C2Toggle({ direction, onDirection }) {
   );
 }
 
-/** What was spent and what was earned under each Category 2 label, side by side. */
+/** What was spent and what was earned under each tag, side by side. */
 function Category2Overview({ direction, onDirection, both, onDrill, showUnlabeled, onShowUnlabeled, filter }) {
   const [showAll, setShowAll] = useState(false);
   const { rows: allRows, unlabeled, labeledSpent, labeledEarned, labeledNet, totalSpent, totalEarned } = both;
@@ -525,9 +525,9 @@ function Category2Overview({ direction, onDirection, both, onDrill, showUnlabele
     <section className="panel c2-summary">
       <div className="c2-head">
         <div>
-          <h2>What you spent and earned by label</h2>
+          <h2>What you spent and earned by tag</h2>
           <p className="hint">
-            Each Category 2 label you typed, with the money that went out and came in under it. Select an
+            Each tag you added, with the money that went out and came in under it. A payment can have several tags. Select an
             amount to list those payments.
           </p>
         </div>
@@ -543,42 +543,42 @@ function Category2Overview({ direction, onDirection, both, onDrill, showUnlabele
           onChange={(e) => onShowUnlabeled(e.target.checked)}
         />
         <span className="switch-track" aria-hidden="true" />
-        <span className="switch-text">Show unlabeled payments</span>
+        <span className="switch-text">Show untagged payments</span>
       </label>
 
       {filter.labelCount > 0 && allRows.length === 0 ? (
         <C2NoMatch query={filter.query} onQuery={filter.onQuery} />
       ) : rows.length === 0 ? (
         <div className="c2-empty">
-          <p>No payment has a Category 2 label yet.</p>
+          <p>No payment has a tag yet.</p>
           <p className="hint">
-            Open Money flow, pick a shop or an income source, and type a purpose such as the item or project in
-            the Category 2 column. It appears here as soon as you press Enter.
+            Open Money flow, pick a shop or an income source, and add a tag such as the item or project in the
+            Tags column, or tag every payment in the list at once. It appears here as soon as you press Enter.
           </p>
         </div>
       ) : (
         <>
           <dl className="c2-totals">
             <div>
-              <dt>{filtering ? `Spent on ${allRows.length} ${allRows.length === 1 ? 'label' : 'labels'}` : 'Spent on labels'}</dt>
+              <dt>{filtering ? `Spent on ${allRows.length} ${allRows.length === 1 ? 'tag' : 'tags'}` : 'Spent on tags'}</dt>
               <dd className="out">{fmt(labeledSpent)}</dd>
             </div>
             <div>
-              <dt>{filtering ? `Earned from ${allRows.length} ${allRows.length === 1 ? 'label' : 'labels'}` : 'Earned from labels'}</dt>
+              <dt>{filtering ? `Earned from ${allRows.length} ${allRows.length === 1 ? 'tag' : 'tags'}` : 'Earned from tags'}</dt>
               <dd className="in">{fmt(labeledEarned)}</dd>
             </div>
             <div>
-              <dt>{filtering ? 'Net of these labels' : 'Net of labels'}</dt>
+              <dt>{filtering ? 'Net of these tags' : 'Net of tags'}</dt>
               <dd className={netClass(labeledNet)}>{signed(labeledNet)}</dd>
             </div>
           </dl>
 
           <div className="table-wrap">
             <table className="c2-table cards">
-              <caption className="sr-only">Spending and earning for each Category 2 label</caption>
+              <caption className="sr-only">Spending and earning for each tag</caption>
               <thead>
                 <tr>
-                  <th scope="col">Label</th>
+                  <th scope="col">Tag</th>
                   <th scope="col" className="num">Spent</th>
                   <th scope="col" className="num">Earned</th>
                   <th scope="col" className="num">Net</th>
@@ -588,7 +588,7 @@ function Category2Overview({ direction, onDirection, both, onDrill, showUnlabele
                 {rows.map((r) => (
                   <tr key={r.key}>
                     <th scope="row">
-                      <span className="c2-label">{r.key}</span>
+                      <span className="c2-label"><span className="tag tag-static">{r.key}</span></span>
                       <span className="c2-merchants">
                         {r.merchants.slice(0, 3).join(', ')}{r.merchants.length > 3 ? ` +${r.merchants.length - 3}` : ''}
                       </span>
@@ -601,8 +601,8 @@ function Category2Overview({ direction, onDirection, both, onDrill, showUnlabele
                 {hasUnlabeled && (
                   <tr className="unlabeled">
                     <th scope="row">
-                      <span className="c2-label">Unlabeled</span>
-                      <span className="c2-merchants">No Category 2 yet. Select an amount to label these.</span>
+                      <span className="c2-label">Untagged</span>
+                      <span className="c2-merchants">No tag yet. Select an amount to tag these.</span>
                     </th>
                     <td className="num" data-label="Spent">{amount(unlabeled.spent, unlabeled.spentCount, () => onDrill('', 'out'), 'Unlabeled spending', 'out')}</td>
                     <td className="num" data-label="Earned">{amount(unlabeled.earned, unlabeled.earnedCount, () => onDrill('', 'in'), 'Unlabeled earning', 'in')}</td>
@@ -624,13 +624,16 @@ function Category2Overview({ direction, onDirection, both, onDrill, showUnlabele
           </div>
           {sorted.length > LIMIT && (
             <button className="link" onClick={() => setShowAll(!showAll)}>
-              {showAll ? `Show Top ${LIMIT}` : `Show All ${sorted.length} Labels`}
+              {showAll ? `Show Top ${LIMIT}` : `Show All ${sorted.length} Tags`}
             </button>
           )}
-          {showUnlabeled && filtering && <p className="hint">Unlabeled payments are hidden while you filter labels.</p>}
+          {both.overlap && (
+            <p className="hint">A payment with several tags counts under each of its tags, so the rows can add up to more than the totals above.</p>
+          )}
+          {showUnlabeled && filtering && <p className="hint">Untagged payments are hidden while you filter tags.</p>}
           {showUnlabeled && !filtering && (
             <p className="hint">
-              Not counted: moves between your own accounts and savings, unless you labeled them.
+              Not counted: moves between your own accounts and savings, unless you tagged them.
             </p>
           )}
         </>
@@ -654,7 +657,7 @@ function Category2Summary({ direction, onDirection, summary, both, onDrill, othe
         <div>
           <h2>{isOut ? 'What you spent it on' : 'Where you earned it from'}</h2>
           <p className="hint">
-            Totals grouped by the Category 2 labels you typed. Select a row to list its payments.
+            Totals grouped by the tags you added. A payment with several tags counts under each. Select a row to list its payments.
           </p>
         </div>
         <C2Toggle direction={direction} onDirection={onDirection} />
@@ -666,23 +669,23 @@ function Category2Summary({ direction, onDirection, summary, both, onDrill, othe
       ) : labeled.length === 0 ? (
         <div className="c2-empty">
           <p>
-            No {isOut ? 'spending' : 'earning'} has a Category 2 label yet.
-            {otherCount > 0 && ` You have labels on ${isOut ? 'earning' : 'spending'}: switch above to see them.`}
+            No {isOut ? 'spending' : 'earning'} has a tag yet.
+            {otherCount > 0 && ` You have tags on ${isOut ? 'earning' : 'spending'}: switch above to see them.`}
           </p>
           <p className="hint">
-            Open Money flow, pick a shop, and type a purpose such as the item or project in the Category 2
-            column. It appears here as soon as you press Enter.
+            Open Money flow, pick a shop, and add a tag such as the item or project in the Tags column. It
+            appears here as soon as you press Enter.
           </p>
         </div>
       ) : (
         <>
           <dl className="c2-totals">
             <div>
-              <dt>Labeled {verb}</dt>
+              <dt>Tagged {verb}</dt>
               <dd className={isOut ? 'out' : 'in'}>{fmt(labeledTotal)}</dd>
             </div>
             <div>
-              <dt>Payments labeled</dt>
+              <dt>Payments tagged</dt>
               <dd>{totalCount - unlabeled.count} of {totalCount}</dd>
             </div>
             <div>
@@ -691,6 +694,9 @@ function Category2Summary({ direction, onDirection, summary, both, onDrill, othe
             </div>
           </dl>
 
+          {summary.overlap && (
+            <p className="hint">A payment with several tags counts under each of its tags, so the rows can add up to more than the total.</p>
+          )}
           <ul className="barlist c2-list">
             {labeled.map((g) => (
               <li key={g.key}>
@@ -718,11 +724,11 @@ function Category2Summary({ direction, onDirection, summary, both, onDrill, othe
                 <button
                   className="barrow unlabeled"
                   onClick={() => onDrill('')}
-                  title={`Unlabeled: ${fmt(unlabeled.total)} in ${unlabeled.count} payments`}
+                  title={`Untagged: ${fmt(unlabeled.total)} in ${unlabeled.count} payments`}
                 >
                   <span className="barrow-label">
-                    Unlabeled
-                    <span className="c2-merchants">No Category 2 yet. Select to label these.</span>
+                    Untagged
+                    <span className="c2-merchants">No tag yet. Select to tag these.</span>
                   </span>
                   <span className="barrow-value">{fmt(unlabeled.total)}</span>
                   <span className="barrow-meta">{pct(unlabeled.total, grandTotal)} · {unlabeled.count}×</span>
