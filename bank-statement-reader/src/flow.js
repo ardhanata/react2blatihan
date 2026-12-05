@@ -1,5 +1,5 @@
 // Builds the nodes and links of the money-flow (Sankey) diagram:
-//   where money came from  →  the account  →  where it went  (→ shops, when one is opened)
+//   where money came from  →  the account  →  where it went  (→ shops  → category 2)
 import { CHANNELS, groupIncome, groupSpending } from './categorize.js';
 
 const ACCOUNT = 'acct';
@@ -31,8 +31,9 @@ function topWithRest(groups, max, restLabel) {
  * options.notSpending: categories that are not spending.
  * options.groupBy: 'category' | 'channel' for the "where it went" column.
  * options.focus: id of a "where it went" node to open into shops and people.
+ * options.detailFocus: id of an opened shop node to break down further by category2.
  */
-export function buildFlow(transactions, { notSpending, groupBy = 'category', focus = null }) {
+export function buildFlow(transactions, { notSpending, groupBy = 'category', focus = null, detailFocus = null }) {
   const nodes = [];
   const links = [];
   const add = (node) => nodes.push({ value: 0, ...node });
@@ -91,10 +92,50 @@ export function buildFlow(transactions, { notSpending, groupBy = 'category', foc
     const merchants = groupSpending(opened.items, 'merchantKey', []).map((g) => ({ ...g, label: g.items[0].merchant }));
     for (const g of topWithRest(merchants, MAX_DETAILS, 'Others')) {
       const id = `det:${g.key}`;
-      add({ id, label: g.label, kind: 'detail', items: g.items, folded: g.folded, merchantKey: g.folded ? null : g.key });
+      add({ id, label: g.label, kind: 'detail', items: g.items, folded: g.folded, muted: opened.muted, merchantKey: g.folded ? null : g.key });
       links.push({ source: opened.id, target: id, value: g.total, kind: opened.muted ? 'other' : 'spend' });
     }
   }
 
-  return { nodes, links, totalIn, totalOut, focus: opened ? opened.id : null };
+  // ---- Category 2 ("for what") breakdown behind one opened shop
+  const openedDetail = detailFocus && nodes.find((n) => n.id === detailFocus && n.kind === 'detail' && n.items.length);
+  if (openedDetail) {
+    const tagged = openedDetail.items.map((t) => ({ ...t, _subKey: t.category2 || '__unlabeled' }));
+    const subs = groupSpending(tagged, '_subKey', []).map((g) => ({
+      ...g,
+      label: g.key === '__unlabeled' ? 'Unlabeled' : g.key,
+      muted: g.key === '__unlabeled',
+    }));
+    const orderedSubs = [
+      ...subs.filter((g) => g.key !== '__unlabeled'),
+      ...subs.filter((g) => g.key === '__unlabeled'),
+    ];
+    for (const g of topWithRest(orderedSubs, MAX_DETAILS, 'Other items')) {
+      const id = `sub:${g.key}`;
+      add({
+        id,
+        label: g.label,
+        kind: 'sub',
+        items: g.items,
+        folded: g.folded,
+        muted: openedDetail.muted || g.muted,
+        subKey: g.folded ? null : g.key === '__unlabeled' ? '' : g.key,
+      });
+      links.push({
+        source: openedDetail.id,
+        target: id,
+        value: g.total,
+        kind: openedDetail.muted || g.muted ? 'other' : 'spend',
+      });
+    }
+  }
+
+  return {
+    nodes,
+    links,
+    totalIn,
+    totalOut,
+    focus: opened ? opened.id : null,
+    detailFocus: openedDetail ? openedDetail.id : null,
+  };
 }

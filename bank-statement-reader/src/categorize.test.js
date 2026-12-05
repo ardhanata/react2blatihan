@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseDescription, categorize, groupSpending, mentionsOwner, recategorize, txKey, DEFAULT_NOT_SPENDING } from './categorize.js';
+import { parseDescription, categorize, applySubcategories, groupSpending, groupBySubcategory, mentionsOwner, recategorize, setSubcategory, listSubcategories, txKey, DEFAULT_NOT_SPENDING } from './categorize.js';
 import { detectAccountName } from './parser.js';
 
 describe('parseDescription', () => {
@@ -214,5 +214,43 @@ describe('recategorize from the money flow', () => {
     o = recategorize({}, { scope: 'shop', items: [t], category: 'Shopping' });
     o = recategorize(o, { scope: 'shop', items: [shop(o)[0]], category: t.guessed });
     expect(o).toEqual({});
+  });
+
+  it('sets, lists and clears Category 2 per payment', () => {
+    const base = shop({});
+    let subs = setSubcategory({}, { items: [base[0]], category2: '  Cat food  ' });
+    subs = setSubcategory(subs, { items: [base[1]], category2: 'Gadgets' });
+    subs = setSubcategory(subs, { items: [base[2]], category2: 'Cat food' });
+    const tagged = categorize(list, { subcategories: subs });
+    expect(tagged.map((t) => t.category2)).toEqual(['Cat food', 'Gadgets', 'Cat food']);
+    expect(listSubcategories(subs)).toEqual(['Cat food', 'Gadgets']);
+
+    subs = setSubcategory(subs, { items: [tagged[1]], category2: '   ' });
+    expect(applySubcategories(base, subs)[1].category2).toBe('');
+    expect(categorize(list, { subcategories: subs })[1].category2).toBe('');
+    expect(listSubcategories(subs)).toEqual(['Cat food']);
+  });
+
+  it('summarizes Category 2 for both spending and earning', () => {
+    const mixed = [
+      ...list,
+      tx(4, 15, 'Transfer dari PT. MAJU JAYA Freelance Oktober', 2500000),
+      tx(5, 20, 'Transfer dari BANK BNI SITI AMINAH Bonus proyek', 1000000),
+    ];
+    const base = categorize(mixed);
+    let subs = setSubcategory({}, { items: [base[0], base[2]], category2: 'Office supplies' });
+    subs = setSubcategory(subs, { items: [base[3]], category2: 'Client project' });
+    const tagged = applySubcategories(base, subs);
+
+    const outSummary = groupBySubcategory(tagged, { direction: 'out', exclude: DEFAULT_NOT_SPENDING });
+    expect(outSummary.labeled.map((g) => [g.key, g.total, g.count, g.merchants])).toEqual([
+      ['Office supplies', 140000, 2, ['Shopee Indonesia', 'KOPI SENJA']],
+    ]);
+    expect(outSummary.unlabeled).toMatchObject({ total: 45000, count: 1 });
+    expect(outSummary.grandTotal).toBe(185000);
+
+    const inSummary = groupBySubcategory(tagged, { direction: 'in', exclude: DEFAULT_NOT_SPENDING });
+    expect(inSummary.labeled.map((g) => [g.key, g.total, g.count])).toEqual([['Client project', 2500000, 1]]);
+    expect(inSummary.unlabeled).toMatchObject({ total: 1000000, count: 1 });
   });
 });

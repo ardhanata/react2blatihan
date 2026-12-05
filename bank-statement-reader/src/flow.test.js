@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { buildFlow } from './flow.js';
-import { categorize, DEFAULT_NOT_SPENDING } from './categorize.js';
+import { categorize, setSubcategory, DEFAULT_NOT_SPENDING } from './categorize.js';
 
 const tx = (description, amount) => ({ id: Math.random(), date: new Date(2026, 8, 1), description, amount, balance: null });
 const data = categorize(
@@ -61,5 +61,22 @@ describe('buildFlow', () => {
     expect(details).toHaveLength(6);
     expect(details.at(-1)).toMatchObject({ label: 'Others', merchantKey: null });
     expect(details.at(-1).folded).toHaveLength(7);
+  });
+
+  it('breaks down an opened shop by Category 2', () => {
+    const subs = setSubcategory({}, { items: [data[3]], category2: 'Gadgets' });
+    const tagged = categorize(data, { ownerName: 'ANDI WIJAYA', subcategories: subs });
+    const flow = buildFlow(tagged, {
+      ...opts,
+      groupBy: 'category',
+      focus: 'tgt:Online shopping',
+      detailFocus: 'det:SHOPEE INDONESIA',
+    });
+    const subNodes = flow.nodes.filter((n) => n.kind === 'sub');
+    expect(subNodes.map((n) => [n.label, n.subKey, n.muted])).toEqual([
+      ['Gadgets', 'Gadgets', false],
+      ['Unlabeled', '', true],
+    ]);
+    expect(flowsOutOf(flow, 'det:SHOPEE INDONESIA')).toBe(950000);
   });
 });

@@ -378,7 +378,7 @@ export function toCsv(transactions) {
   };
   const iso = (d) =>
     `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  const lines = [['date', 'description', 'money_in', 'money_out', 'amount', 'balance', 'category', 'merchant'].join(',')];
+  const lines = [['date', 'description', 'money_in', 'money_out', 'amount', 'balance', 'category', 'category2', 'merchant'].join(',')];
   for (const t of transactions) {
     lines.push(
       [
@@ -389,6 +389,7 @@ export function toCsv(transactions) {
         t.amount,
         t.balance ?? '',
         esc(t.category ?? ''),
+        esc(t.category2 ?? ''),
         esc(t.merchant ?? ''),
       ].join(','),
     );

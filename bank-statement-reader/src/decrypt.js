@@ -1,11 +1,11 @@
 // Decrypts password-protected Office files (ECMA-376 "Agile" and "Standard"
-// encryption, used by Excel 2007 and later) with the browser's WebCrypto.
+// encryption, used by Excel 2007 and later) in pure JS so it works over plain HTTP
+// on a LAN as well as HTTPS / localhost (where WebCrypto's crypto.subtle is available).
 // Spec: [MS-OFFCRYPTO] sections 2.3.4.5 (Standard) and 2.3.4.10–2.3.4.15 (Agile).
 import * as CFB from 'cfb';
+import { cbc, ecb } from '@noble/ciphers/aes.js';
 import { sha1 } from '@noble/hashes/legacy.js';
 import { sha256, sha384, sha512 } from '@noble/hashes/sha2.js';
-
-const subtle = globalThis.crypto.subtle;
 
 export class WrongPasswordError extends Error {
   constructor() {
@@ -83,13 +83,11 @@ const fit = (bytes, len, padByte) => {
 };
 
 const HASHES = { SHA1: 'SHA-1', 'SHA-1': 'SHA-1', SHA256: 'SHA-256', SHA384: 'SHA-384', SHA512: 'SHA-512' };
-const digest = async (alg, data) => new Uint8Array(await subtle.digest(alg, data));
-
 const SYNC_HASH = { 'SHA-1': sha1, 'SHA-256': sha256, 'SHA-384': sha384, 'SHA-512': sha512 };
+const digest = (alg, data) => SYNC_HASH[alg](data);
 
 /**
  * H0 = H(salt + password), then spinCount rounds of H(iterator + H).
- * Uses a synchronous hash: 100,000 awaited WebCrypto calls take seconds.
  */
 function spinHash(alg, salt, password, spinCount) {
   const hash = SYNC_HASH[alg];
@@ -103,26 +101,8 @@ function spinHash(alg, salt, password, spinCount) {
   return h;
 }
 
-const importKey = (raw) => subtle.importKey('raw', raw, 'AES-CBC', false, ['encrypt', 'decrypt']);
-
-/**
- * AES-CBC decryption of data without padding. WebCrypto insists on PKCS#7
- * padding, so we append one ciphertext block that decrypts to a full block
- * of padding: E(0x10…10 XOR lastCipherBlock).
- */
-async function aesCbcDecryptRaw(key, iv, data) {
-  const last = data.slice(data.length - 16);
-  const pad = new Uint8Array(16).fill(16).map((v, i) => v ^ last[i]);
-  const extra = new Uint8Array(await subtle.encrypt({ name: 'AES-CBC', iv: new Uint8Array(16) }, key, pad)).slice(0, 16);
-  return new Uint8Array(await subtle.decrypt({ name: 'AES-CBC', iv }, key, concat(data, extra)));
-}
-
-/** AES-ECB decryption, built from CBC: undo the XOR with the previous block. */
-async function aesEcbDecrypt(key, data) {
-  const out = await aesCbcDecryptRaw(key, new Uint8Array(16), data);
-  for (let i = 16; i < out.length; i++) out[i] ^= data[i - 16];
-  return out;
-}
+const aesCbcDecryptRaw = (key, iv, data) => cbc(key, iv, { disablePadding: true }).decrypt(data);
+const aesEcbDecrypt = (key, data) => ecb(key, { disablePadding: true }).decrypt(data);
 
 // ---------------------------------------------------------------- Agile
 
@@ -151,16 +131,16 @@ async function decryptAgile(info, pkg, password) {
   const alg = HASHES[ek.hashAlgorithm];
   const keyLen = +ek.keyBits / 8;
   const salt = b64(ek.saltValue);
-  const h = await spinHash(alg, salt, password, +ek.spinCount);
-  const keyFor = async (block) => importKey(fit(await digest(alg, concat(h, block)), keyLen, 0x36));
+  const h = spinHash(alg, salt, password, +ek.spinCount);
+  const keyFor = (block) => fit(digest(alg, concat(h, block)), keyLen, 0x36);
 
-  const verifierInput = await aesCbcDecryptRaw(await keyFor(BLOCK_VERIFIER_INPUT), salt, b64(ek.encryptedVerifierHashInput));
-  const verifierHash = await aesCbcDecryptRaw(await keyFor(BLOCK_VERIFIER_HASH), salt, b64(ek.encryptedVerifierHashValue));
-  const expected = await digest(alg, verifierInput.slice(0, +ek.saltSize));
+  const verifierInput = aesCbcDecryptRaw(keyFor(BLOCK_VERIFIER_INPUT), salt, b64(ek.encryptedVerifierHashInput));
+  const verifierHash = aesCbcDecryptRaw(keyFor(BLOCK_VERIFIER_HASH), salt, b64(ek.encryptedVerifierHashValue));
+  const expected = digest(alg, verifierInput.slice(0, +ek.saltSize));
   if (!equal(expected, verifierHash.slice(0, expected.length))) throw new WrongPasswordError();
 
-  const secret = await aesCbcDecryptRaw(await keyFor(BLOCK_KEY), salt, b64(ek.encryptedKeyValue));
-  const dataKey = await importKey(secret.slice(0, +keyData.keyBits / 8));
+  const secret = aesCbcDecryptRaw(keyFor(BLOCK_KEY), salt, b64(ek.encryptedKeyValue));
+  const dataKey = secret.slice(0, +keyData.keyBits / 8);
   const dataAlg = HASHES[keyData.hashAlgorithm];
   const dataSalt = b64(keyData.saltValue);
   const blockSize = +keyData.blockSize;
@@ -171,8 +151,8 @@ async function decryptAgile(info, pkg, password) {
   for (let i = 0, off = 8; off < pkg.length; i++, off += SEGMENT) {
     let seg = pkg.subarray(off, off + SEGMENT);
     if (seg.length % 16) seg = fit(seg, Math.ceil(seg.length / 16) * 16, 0);
-    const iv = fit(await digest(dataAlg, concat(dataSalt, u32(i))), blockSize, 0x36);
-    out.set(await aesCbcDecryptRaw(dataKey, iv, seg), off - 8);
+    const iv = fit(digest(dataAlg, concat(dataSalt, u32(i))), blockSize, 0x36);
+    out.set(aesCbcDecryptRaw(dataKey, iv, seg), off - 8);
   }
   return out.slice(0, size);
 }
@@ -195,20 +175,19 @@ async function decryptStandard(info, pkg, password) {
   const verifierHashSize = view.getUint32(p + 16, true);
   const encVerifierHash = info.slice(p + 20, p + 20 + 32);
 
-  const h = await spinHash('SHA-1', salt, password, 50000);
-  const hFinal = await digest('SHA-1', concat(h, u32(0)));
+  const h = spinHash('SHA-1', salt, password, 50000);
+  const hFinal = digest('SHA-1', concat(h, u32(0)));
   const x = (byte) => digest('SHA-1', new Uint8Array(64).fill(byte).map((v, i) => v ^ (hFinal[i] || 0)));
-  const keyBytes = concat(await x(0x36), await x(0x5c)).slice(0, keyBits / 8);
-  const key = await importKey(keyBytes);
+  const key = concat(x(0x36), x(0x5c)).slice(0, keyBits / 8);
 
-  const verifier = await aesEcbDecrypt(key, encVerifier);
-  const verifierHash = await aesEcbDecrypt(key, encVerifierHash);
-  if (!equal(await digest('SHA-1', verifier), verifierHash.slice(0, verifierHashSize))) throw new WrongPasswordError();
+  const verifier = aesEcbDecrypt(key, encVerifier);
+  const verifierHash = aesEcbDecrypt(key, encVerifierHash);
+  if (!equal(digest('SHA-1', verifier), verifierHash.slice(0, verifierHashSize))) throw new WrongPasswordError();
 
   const size = Number(new DataView(pkg.buffer, pkg.byteOffset, 8).getBigUint64(0, true));
   let body = pkg.subarray(8);
   if (body.length % 16) body = fit(body, Math.ceil(body.length / 16) * 16, 0);
-  return (await aesEcbDecrypt(key, body)).slice(0, size);
+  return aesEcbDecrypt(key, body).slice(0, size);
 }
 
 // ---------------------------------------------------------------- entry

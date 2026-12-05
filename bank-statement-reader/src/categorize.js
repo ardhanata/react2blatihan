@@ -312,7 +312,7 @@ export const merchantKey = (merchant) => merchant.toUpperCase().replace(/\s+/g, 
 // business travel claims; a salary or honorarium note still wins.
 const TREASURER = /\b(BPP|bendahara|bend\.? pengeluaran|RKK)\b/i;
 
-export function categorize(transactions, { ownerName = '', overrides = {} } = {}) {
+export function categorize(transactions, { ownerName = '', overrides = {}, subcategories = {} } = {}) {
   const result = categorizeEach(transactions, { ownerName, overrides });
   // A payer who sends travel claims sends them without a note too: give their unexplained
   // payments the same type.
@@ -330,7 +330,8 @@ export function categorize(transactions, { ownerName = '', overrides = {} } = {}
       // One payment can be moved on its own; shopCategory is what the rest of that shop's payments get.
       const key = txKey(t);
       const own = overrides[key];
-      return { ...t, txKey: key, shopCategory: t.category, category: own || t.category };
+      const category2 = (subcategories[key] || '').trim();
+      return { ...t, txKey: key, shopCategory: t.category, category: own || t.category, category2 };
     });
 }
 
@@ -361,6 +362,37 @@ export function recategorize(overrides, { scope, items, category }) {
     }
   }
   return next;
+}
+
+/** Attaches Category 2 labels without re-running description parsing or refund detection. */
+export function applySubcategories(transactions, subcategories = {}) {
+  return transactions.map((t) => {
+    const category2 = (subcategories[t.txKey] || '').trim();
+    return t.category2 === category2 ? t : { ...t, category2 };
+  });
+}
+
+/** Sets or clears the free-text Category 2 label on one or more payments. */
+export function setSubcategory(subcategories, { items, category2 }) {
+  const next = { ...subcategories };
+  const label = String(category2 ?? '').replace(/\s+/g, ' ').trim();
+  for (const t of items) {
+    if (!label) delete next[t.txKey];
+    else next[t.txKey] = label;
+  }
+  return next;
+}
+
+/** Unique Category 2 labels sorted by frequency, then alphabetically. */
+export function listSubcategories(subcategories = {}) {
+  const counts = new Map();
+  for (const raw of Object.values(subcategories)) {
+    const label = String(raw ?? '').replace(/\s+/g, ' ').trim();
+    if (label) counts.set(label, (counts.get(label) || 0) + 1);
+  }
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([label]) => label);
 }
 
 function categorizeEach(transactions, { ownerName, overrides }) {
@@ -444,4 +476,56 @@ export function groupSpending(transactions, field, notSpending) {
     groups.set(key, g);
   }
   return [...groups.values()].sort((a, b) => b.total - a.total);
+}
+
+/**
+ * Summarizes user-entered Category 2 labels for either spending ('out') or earning ('in').
+ * Excluded categories (such as internal transfers) are omitted from Unlabeled, while any
+ * transaction the user explicitly tagged with Category 2 is always included.
+ */
+export function groupBySubcategory(transactions, { direction = 'out', exclude = [] } = {}) {
+  const groups = new Map();
+  const unlabeled = { key: '', total: 0, count: 0, items: [] };
+  let labeledTotal = 0;
+  let labeledCount = 0;
+
+  for (const t of transactions) {
+    if (direction === 'in' ? t.amount <= 0 : t.amount >= 0) continue;
+    const label = (t.category2 || '').trim();
+    if (!label && exclude.includes(t.category)) continue;
+    const val = Math.abs(t.amount);
+    if (!label) {
+      unlabeled.total += val;
+      unlabeled.count++;
+      unlabeled.items.push(t);
+      continue;
+    }
+    let g = groups.get(label);
+    if (!g) {
+      g = { key: label, total: 0, count: 0, items: [], byMerchant: new Map() };
+      groups.set(label, g);
+    }
+    g.total += val;
+    g.count++;
+    g.items.push(t);
+    g.byMerchant.set(t.merchant, (g.byMerchant.get(t.merchant) || 0) + val);
+    labeledTotal += val;
+    labeledCount++;
+  }
+
+  const labeled = [...groups.values()]
+    .map(({ byMerchant, ...g }) => ({
+      ...g,
+      merchants: [...byMerchant.entries()].sort((a, b) => b[1] - a[1]).map(([m]) => m),
+    }))
+    .sort((a, b) => b.total - a.total || a.key.localeCompare(b.key));
+
+  return {
+    labeled,
+    unlabeled,
+    labeledTotal,
+    labeledCount,
+    grandTotal: labeledTotal + unlabeled.total,
+    totalCount: labeledCount + unlabeled.count,
+  };
 }
