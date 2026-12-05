@@ -75,8 +75,17 @@ describe('buildFlow', () => {
     const subNodes = flow.nodes.filter((n) => n.kind === 'sub');
     expect(subNodes.map((n) => [n.label, n.subKey, n.muted])).toEqual([
       ['Gadgets', 'Gadgets', false],
-      ['Unlabeled', '', true],
+      ['Untagged', '', true],
     ]);
     expect(flowsOutOf(flow, 'det:SHOPEE INDONESIA')).toBe(950000);
+  });
+
+  it('follows the first tag when a payment has several, so the boxes still add up', () => {
+    const subs = setSubcategory({}, { items: [data[3]], category2: ['Gadgets', 'Gift'] });
+    const tagged = categorize(data, { ownerName: 'ANDI WIJAYA', subcategories: subs });
+    const flow = buildFlow(tagged, { ...opts, groupBy: 'category', focus: 'tgt:Online shopping', detailFocus: 'det:SHOPEE INDONESIA' });
+    const subNodes = flow.nodes.filter((n) => n.kind === 'sub');
+    expect(subNodes.map((n) => n.subKey)).toEqual(['Gadgets', '']); // no separate "Gift" box
+    expect(flowsOutOf(flow, 'det:SHOPEE INDONESIA')).toBe(950000); // every payment counted once
   });
 });

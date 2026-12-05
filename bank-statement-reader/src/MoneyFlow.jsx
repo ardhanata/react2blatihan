@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { sankey, sankeyLinkHorizontal } from 'd3-sankey';
 import { buildFlow } from './flow.js';
 import { CHANNELS, INCOME_CATEGORIES, SPENDING_CATEGORIES } from './categorize.js';
-import Category2Input from './Category2Input.jsx';
+import TagInput from './TagInput.jsx';
 
 const moneyFmt = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
 const dayFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
@@ -47,8 +47,8 @@ function spreadLabels(nodes, minGap) {
  * onDrill({ category | channel | merchant }) opens matching transactions; omit it for a read-only preview.
  * onRecategorize({ scope: 'shop' | 'payment', items, category }) moves payments to another category
  * and returns a function that undoes it.
- * onSubcategorize({ items, category2 }) sets the Category 2 ("for what") label on payments
- * and returns a function that undoes it.
+ * onSubcategorize({ items, category2 | add | remove }) sets, adds or removes tags (Category 2) on
+ * payments and returns a function that undoes it.
  */
 export default function MoneyFlow({
   transactions,
@@ -249,7 +249,7 @@ export default function MoneyFlow({
           ids: new Set(node.items.map((t) => t.id)),
           direction: 'out',
           isSubSlice: true,
-          filter: node.subKey !== null ? { ...baseFilter, category2: node.subKey || '__unlabeled' } : baseFilter,
+          filter: node.subKey !== null ? { ...baseFilter, primaryTag: node.subKey } : baseFilter,
           context: shop?.label,
         });
       }
@@ -525,17 +525,26 @@ function Payments({ selection, items, onClose, onOpenAll, onRecategorize, onSubc
     setStatus({ text: `${what} now in ${category}. The chart is updated.`, undo });
   };
 
-  const tag = (t, category2) => {
+  const tag = (t, tags) => {
     if (!onSubcategorize) return;
-    const undo = onSubcategorize({ items: [t], category2 });
+    const undo = onSubcategorize({ items: [t], category2: tags });
     const label = `${t.merchant} on ${dayFmt.format(t.date)}`;
     setStatus({
-      text: category2
-        ? `${label} tagged as “${category2}”. The chart is updated.`
-        : `Category 2 cleared for ${label}. The chart is updated.`,
+      text: tags.length ? `${label} tagged ${tags.map((x) => `“${x}”`).join(', ')}. The chart is updated.` : `Tags cleared for ${label}. The chart is updated.`,
       undo,
     });
   };
+
+  // One tap or one entry tags every payment in the list.
+  const tagAll = (tags) => {
+    if (!onSubcategorize || !tags.length) return;
+    const undo = onSubcategorize({ items: sorted, add: tags });
+    setStatus({
+      text: `Added ${tags.map((x) => `“${x}”`).join(', ')} to all ${sorted.length} ${sorted.length === 1 ? 'payment' : 'payments'}. The chart is updated.`,
+      undo,
+    });
+  };
+  const quickTags = subcategories.slice(0, 6);
 
   // On phones the pickers sit under the description (CSS shows one of the two).
   const picker = (t) => (
@@ -551,10 +560,10 @@ function Payments({ selection, items, onClose, onOpenAll, onRecategorize, onSubc
   );
 
   const subPicker = (t) => (
-    <Category2Input
-      value={t.category2}
+    <TagInput
+      tags={t.tags}
       listId="cat2-flow-options"
-      ariaLabel={`Category 2 for ${t.merchant}, ${dayFmt.format(t.date)}, ${fmt(Math.abs(t.amount))}`}
+      ariaLabel={`Tags for ${t.merchant}, ${dayFmt.format(t.date)}, ${fmt(Math.abs(t.amount))}`}
       onCommit={(next) => tag(t, next)}
     />
   );
@@ -631,6 +640,26 @@ function Payments({ selection, items, onClose, onOpenAll, onRecategorize, onSubc
         </div>
       )}
 
+      {onSubcategorize && sorted.length > 0 && (
+        <div className="bulk-tags">
+          <div className="bulk-tags-row">
+            <span className="bulk-label" id="bulk-tags-label">Tag all {sorted.length} {sorted.length === 1 ? 'payment' : 'payments'}</span>
+            <TagInput tags={[]} listId="cat2-flow-options" ariaLabel={`Add a tag to all ${sorted.length} payments`} placeholder="Type a tag, press Enter…" onCommit={tagAll} />
+          </div>
+          {quickTags.length > 0 && (
+            <ul className="tag-suggest" aria-label="Tags you already use">
+              {quickTags.map((x) => (
+                <li key={x}>
+                  <button type="button" className="tag tag-add" onClick={() => tagAll([x])} aria-label={`Add tag ${x} to all payments`}>
+                    <span aria-hidden="true">+</span> {x}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
       <div className="table-wrap payments-list">
         <table>
           <thead>
@@ -639,7 +668,7 @@ function Payments({ selection, items, onClose, onOpenAll, onRecategorize, onSubc
               <th scope="col">{multiPayee ? 'Paid to / from' : 'Description'}</th>
               <th scope="col" className="method-col">Method</th>
               {onRecategorize && <th scope="col" className="cat-col">Category</th>}
-              {onSubcategorize && <th scope="col" className="cat2-col">Category 2</th>}
+              {onSubcategorize && <th scope="col" className="cat2-col">Tags</th>}
               <th scope="col" className="num">Amount</th>
             </tr>
           </thead>
@@ -656,9 +685,11 @@ function Payments({ selection, items, onClose, onOpenAll, onRecategorize, onSubc
                 <tr key={t.id}>
                   <td className="nowrap">{dayFmt.format(t.date)}</td>
                   <td>
-                    {multiPayee && <span className="strong">{t.merchant}</span>}
-                    <span className={multiPayee ? 'sub' : ''} title={t.description}>
-                      {multiPayee ? t.lines?.slice(2).join(' ') || '' : t.description}
+                    <span className="pay-desc">
+                      {multiPayee && <span className="strong">{t.merchant}</span>}
+                      <span className={multiPayee ? 'sub' : ''} title={t.description}>
+                        {multiPayee ? t.lines?.slice(2).join(' ') || '' : t.description}
+                      </span>
                     </span>
                     {(onRecategorize || onSubcategorize) && (
                       <span className="cat-inline">
@@ -670,7 +701,7 @@ function Payments({ selection, items, onClose, onOpenAll, onRecategorize, onSubc
                         )}
                         {onSubcategorize && (
                           <>
-                            <span className="card-field-label">Category 2</span>
+                            <span className="card-field-label">Tags</span>
                             {subPicker(t)}
                           </>
                         )}
